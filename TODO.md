@@ -21,7 +21,7 @@ Legend: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked (say why next t
 - [x] Platforms: all targets from Phase 0
 - [x] Spec file stays `spec.txt`
 - [x] Git repo initialised (no commits yet)
-- [ ] Rust MSRV: default to latest stable at Phase 0 start, pinned in `rust-toolchain.toml` (spec §17 Q19). Confirm or change.
+- [x] Rust toolchain: pinned to 1.100.1 in `rust-toolchain.toml`. MSRV set to 1.97 (highest declared MSRV among tpt-testkit, tpt-raster, tpt-simd, tpt-colour; revisit as members are added; spec §17 Q19).
 
 ---
 
@@ -75,18 +75,18 @@ Exit: an empty renderer that composes every crate and passes all CI gates.
 - [x] `CLEAN_ROOM.md` recording P3 and any exceptions (spec §2.1)
 - [x] `SPEC_TRACE.md` skeleton (spec §7.14 item 4)
 - [x] `deny.toml` with the allowlist from P2 and §8.7; `Apache-2.0`-only denied
-- [ ] `Cargo.toml` package metadata: `license = "MIT OR Apache-2.0"`
+- [x] `Cargo.toml` package metadata: `license = "MIT OR Apache-2.0"`
 - [x] Add `.gitignore` (Rust target dir, editor files)
 - [ ] Decide the copyright header policy for source files (none, or one-line SPDX)
 
 ### 0.2 Workspace, toolchain and lockfile (spec §8)
 
-- [ ] Root `Cargo.toml` workspace; path dependencies to sibling repos (§8.1)
-- [ ] `rust-toolchain.toml` with a pinned channel (see Decisions log for MSRV)
+- [x] Root `Cargo.toml` workspace (single member `tpt-browser`); sibling path dependencies added as phases need them (§8.1)
+- [x] `rust-toolchain.toml` with a pinned channel (1.100.1)
 - [ ] Single `[patch]` table pinning every tpt git/path dependency to one commit (§8.3)
-- [ ] `Cargo.lock` generated and committed (§8.2)
-- [ ] `cargo tree -d` shows no duplicate tpt crates (§8.5)
-- [ ] No vendored or inlined stand-in crates (§8.8)
+- [~] `Cargo.lock` generated (committed once the first commit is made)
+- [x] `cargo tree -d` shows no duplicate crates (no dependencies yet)
+- [x] No vendored or inlined stand-in crates (§8.8)
 - [ ] Browser media feature set excludes `tpt-kinetix-kg`, libzstd splat, server and tokio streaming features (§8.10)
 
 ### 0.3 Repo inventory (spec §5.2, §15 Phase 0)

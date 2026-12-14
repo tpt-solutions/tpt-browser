@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Workspace root for tpt-browser (spec.txt §8). One workspace, one lockfile,
+# one toolchain. Participating crates are added as members or path dependencies
+# as their phases start.
+
+[package]
+name = "tpt-browser"
+version = "0.0.1"
+edition = "2024"
+# Spec §8.4: MSRV is the maximum required by any member. The highest declared
+# MSRV among the sibling crates the spec names first is 1.97 (tpt-testkit).
+rust-version = "1.97"
+license = "MIT OR Apache-2.0"
+description = "A clean-room, pure-Rust web browser and document runtime built from the tpt ecosystem."
+publish = false
+
+[workspace]
+resolver = "3"
+members = ["."]
+
+[lints.rust]
+# Spec §2 P6: unsafe is quarantined to platform crates. The shell has none.
+unsafe_code = "forbid"
