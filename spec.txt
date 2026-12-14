@@ -1,0 +1,1451 @@
+# tpt-browser Design Specification
+
+**Status:** Draft 0.2
+**License:** MIT OR Apache-2.0 (dual; see P1)
+**Role:** Umbrella architecture specification. Repo-level specs conform to this document.
+**Language:** Rust
+**Supersedes:** Draft 0.1. **Constrains:** every tpt crate participating in the browser.
+
+**Draft 0.2 change summary:**
+
+- `tpt-kinetix` and `tpt-cadence` are integrated as the media authority.
+- Added §7.15 Media contract: timestamps, clocks, frames, colour, MSE, WebCodecs, EME ClearKey, tracks, MediaRecorder, WebRTC media, real-time safety.
+- Clean-room policy P3 now distinguishes black-box oracle use from source-ingestion/codegen.
+- Added media patent/publication policy.
+- Added media-specific Phase-0 verification items for the updated `tpt-kinetix`.
+- Media is no longer a new-repo gap.
+- `tpt-colour` remains canonical.
+- Dependency policy remains option (a): third-party MIT dependencies are permitted; we do not port or wrap other engines.
+- Licence revised (Draft 0.2.1): strict MIT replaced by dual MIT OR Apache-2.0 (P1). Dependency allowlist widened to MIT, MIT OR Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0 (P2, §8.7). Apache-2.0-only dependencies remain forbidden. Copyright holder: TPT Solutions.
+
+---
+
+## 0. How to read this
+
+This is the top-level contract document. It does not specify algorithms; it specifies
+**boundaries between repos**.
+
+Precedence order when documents disagree:
+
+```text
+tpt-browser/DESIGN.md   (this document)
+  -> repo DESIGN.md / spec.txt
+    -> repo TODO.md
+      -> code comments
+```
+
+If a repo needs to violate a contract here, the change is made here first, with a
+recorded rationale, then propagated. Repos do not silently diverge.
+
+---
+
+## 1. Purpose
+
+`tpt-browser` is a clean-room, pure-Rust, permissively licensed (MIT OR Apache-2.0) web browser and document runtime
+built by composing the tpt ecosystem.
+
+It is two things at once:
+
+1. **A browser** for the general web: HTML, DOM, CSS, JS, Web APIs.
+2. **A runtime** for AppFront-native documents, which skip HTML/DOM entirely.
+
+Both share one rendering core. Neither is a fork of the other.
+
+`tpt-browser` itself owns:
+
+- the process model and capability broker
+- the shell: tabs, omnibox, navigation UI, prompts
+- profile management
+- the composition of all participating crates
+- the workspace, lockfile, toolchain and CI policy
+- this document
+
+It does **not** own CSS, HTML, DOM, layout, text, paint, raster, colour, networking,
+scripting, storage, or media codecs. Those live in their own repos.
+
+---
+
+## 2. Settled policy register
+
+These are decided. Changes require an explicit revision of this section.
+
+| # | Decision | Value |
+|---|---|---|
+| P1 | Licence posture | Dual licence: MIT OR Apache-2.0, at the recipient's option. All first-party code carries both licence texts. Copyright holder: TPT Solutions. |
+| P2 | Dependency posture | Every dependency must be usable under the project licence. Permitted: MIT, MIT OR Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0. Apache-2.0-only, MPL, GPL, LGPL, proprietary: forbidden in shipped code. |
+| P3 | Clean-room rule | **Option (a).** We do not port or wrap other engines. Third-party MIT dependencies are permitted, including crates that are themselves ports, e.g. rustybuzz. |
+| P4 | Colour crate name | **`tpt-colour`** British spelling. `tpt-color` is not a crate name; it may exist only as a deprecated alias during migration. |
+| P5 | Language | Pure Rust in shipped code. No C/C++ engine dependencies. No inbound `-sys` FFI in the rendering core. |
+| P6 | Unsafe | Forbidden in engine cores. Permitted only in quarantined platform crates: windowing, GPU, sandbox syscalls, shared memory. |
+| P7 | Determinism | A first-class invariant. See §10 for CSS/media tension and resolution. |
+| P8 | Test assets | Non-MIT conformance suites are external CI oracles, never vendored into shipped trees. |
+| P9 | Build tools | GPL/Apache build-time tooling is acceptable; it does not affect the shipped licence. Rust/LLVM as a compiler is fine; as a linked JIT library it is not. |
+| P10 | Assets | Fonts, emoji, cert roots, public-suffix data, dictionaries and filter lists have their own licence audit. Code purity does not cover them. |
+| P11 | Media publication policy | Shipped browser media paths use royalty-free or legally cleared codecs. Patent-encumbered decoders are not in the published browser dependency graph unless explicitly platform-routed or legally cleared. |
+| P12 | Source-ingestion firewall | Crates that ingest other engines’ source trees for codegen or knowledge-graph assistance are excluded from the shipped browser dependency graph. Black-box oracle use is permitted. |
+
+### 2.1 What P3 means in practice
+
+Permitted:
+
+```text
+rustybuzz          MIT; a Rust port of HarfBuzz; a dependency, not our port
+unicode-linebreak  MIT-electable
+fontdb             MIT-electable
+serde, uuid, sha2, hmac, libm  MIT-electable
+```
+
+Forbidden:
+
+```text
+cssparser, selectors, stylo, lightningcss   MPL, and CSS-engine wrapping
+html5ever                                   licence may pass, but clean-room rule forbids wrapping for tpt-html
+servo, webrender, stylo                     MPL
+LibWeb / Blink / Gecko / WebKit code        porting forbidden
+FFmpeg, symphonia                           LGPL / MPL
+wasmtime, cranelift                         Apache-with-LLVM-exception, fails P2
+```
+
+Licence admissibility and clean-room admissibility are separate gates. A crate can pass
+P2 and still fail P3. `html5ever` is the clearest example.
+
+Every repo maintains a `CLEAN_ROOM.md` recording this rule and any exceptions.
+
+### 2.2 Oracle use versus source ingestion
+
+Permitted:
+
+```text
+Use FFmpeg/dav1d/libdav1d/reference decoders as black-box output oracles.
+Compare our decoded frames/audio against reference outputs.
+Use public specs and own implementations.
+```
+
+Forbidden in shipped browser code:
+
+```text
+Ingest FFmpeg/Blink/Gecko/WebKit source into a knowledge graph that generates shipped code.
+Translate or port implementation code from another engine.
+Copy codec tables/dispatch glue from another engine without provenance review.
+```
+
+`tpt-kinetix-kg`, if it ingests FFmpeg source, is a development/research tool only.
+It must not appear in the browser production dependency graph. Any code generated from
+it must undergo provenance review before shipping.
+
+---
+
+## 3. Goals and non-goals
+
+### Goals
+
+1. One rendering core, two frontends: AppFront and Web.
+2. Contracts strong enough that repos can be developed independently without drift.
+3. Deterministic output across platforms, with deviations measured and published.
+4. Security boundaries designed before the renderer exists.
+5. Conformance measured from the first commit, not retrofitted.
+6. A single workspace, lockfile, toolchain and MSRV.
+7. Media playback and recording composed from existing tpt media crates, not new codecs.
+
+### Non-goals
+
+- Reimplementing infrastructure the ecosystem already has.
+- Bit-identical compatibility with any existing browser.
+- Proprietary DRM: Widevine, FairPlay, PlayReady.
+- Bundling patent-encumbered codecs without clearance.
+- Extensions, sync, and telemetry in early phases.
+- A general media server. Browser media playback is the goal; live ingest packaging is not required.
+
+---
+
+## 4. Profiles
+
+### 4.1 AppFront profile
+
+```text
+AppFront tree
+  -> Tree contract (§7.2)
+  -> tpt-css
+  -> style projections (§7.3)
+  -> tpt-layout / tpt-layout-web
+  -> tpt-paint
+  -> tpt-canvas -> tpt-raster / tpt-gpu
+```
+
+No HTML, no DOM, no CSSOM required. Scripting optional. Smaller API surface.
+This is the first shipping profile.
+
+AppFront may use media through direct Rust APIs or a restricted Web API subset.
+
+### 4.2 Web profile
+
+```text
+bytes -> tpt-encoding -> tpt-html -> tpt-dom
+  -> Tree contract (§7.2)
+  -> tpt-css (+ CSSOM)
+  -> ... same core ...
+  + tpt-js / tpt-wasm via tpt-webidl bindings
+  + tpt-webapi over tpt-net / tpt-store / tpt-media
+```
+
+Adds: UA stylesheet, DOM semantics, shadow DOM, web state model, visited-link privacy,
+web-compatible serialisation, full origin model, media elements, MSE, WebCodecs,
+EME ClearKey, TextTracks.
+
+### 4.3 Profile rule
+
+Profiles may change **adapters, UA defaults, and exposed API surface**.
+They may **not** fork the cascade, selector engine, layout algorithms, paint order,
+media clock, or codec capability reporting.
+
+CI runs web-oriented CSS/layout/media fixtures even when only the AppFront profile ships.
+
+---
+
+## 5. Layer model and repo map
+
+### 5.1 Existing crates with confirmed browser roles
+
+Confirmed by earlier inspection. Latest commits must be pinned in Phase 0.
+
+| Repo | Role in browser | Notes |
+|---|---|---|
+| `tpt-layout` | Box/flow/page geometry | Document-scoped. See §5.4. |
+| `tpt-text` | Shaping, bidi, breaking, paragraph layout, hit testing | Strongest fit. `TextMeasurer` provider. |
+| `tpt-canvas` | Drawing API + `DisplayList` + backends | Paint target and Canvas2D surface. |
+| `tpt-raster` | Software rasterisation and compositing | Determinism must be verified. |
+| `tpt-colour` | Colour spaces, ICC, gamut mapping | Canonical colour authority (P4). |
+| `tpt-testkit` | Golden/bench/fuzz/suite/property harness | Conformance foundation. Dev-dep only. |
+| `tpt-query` | Indexed entity-graph queries, R-tree | Selector candidate filtering, hit testing. Not a selector engine. |
+| `tpt-model` | Schema registry + evolution | Persisted state only. Not the DOM. |
+| `tpt-version` | Content-addressed VCS | Optional: profile history/sync. Not core. |
+| `tpt-replicate` | CRDT replication | Optional: cross-device sync. Not core. |
+| `tpt-operations` | Reversible operations | Optional: editing undo/redo, devtools replay. |
+| `tpt-kinetix` | Media containers, video decode/encode, streaming packaging, WebVTT, CENC ClearKey | Media authority. Latest update must be inspected and pinned. |
+| `tpt-cadence` | Audio codecs, real-time-safe decode/encode | Audio codec authority. |
+
+### 5.2 Assumed existing crates — verify before Phase 0 exits
+
+Referenced by other repos or stated by the maintainer, not independently inspected:
+
+```text
+tpt-math      tpt-simd      tpt-crypto    tpt-webrtc
+tpt-gpu       tpt-archon    tpt-nova      tpt-media
+tpt-wasm      tpt-audio     AppFront
+```
+
+Unknown status — treat as gaps until confirmed:
+
+```text
+tpt-net   tpt-js   tpt-url   tpt-encoding   tpt-sandbox   tpt-store
+```
+
+Phase 0 deliverable: a completed inventory table with a status for each.
+
+### 5.3 New repos
+
+| Repo | Scope |
+|---|---|
+| `tpt-css` | Syntax, selectors, cascade, values, computed style, CSSOM |
+| `tpt-html` | HTML tokenizer, tree construction, quirks, foreign content, serialisation |
+| `tpt-dom` | Live DOM, events, shadow DOM, ranges, selection, observers, custom elements |
+| `tpt-layout-web` | Scroll model, viewport, stacking contexts, CSS units/inheritance, bounded multi-pass sizing |
+| `tpt-paint` | Computed style + stacking tree -> `tpt-canvas` `DisplayList` |
+| `tpt-webidl` | Web IDL parser and binding generator |
+| `tpt-webapi` | Web API surface over existing tpt crates |
+| `tpt-websec` | Origin/site model, CORS, CSP, COOP/COEP, HSTS, partitioning, permissions policy |
+| `tpt-navigation` | Navigation algorithm, session history, BFCache, download routing |
+| `tpt-browser` | This repo: shell, process host, profile, composition |
+
+Conformance is **not** a new repo. It is a `tpt-wpt` adapter crate inside `tpt-testkit`,
+using its existing `suite` feature and per-file test-generation macro.
+
+Media is **not** a new repo. It is composed from:
+
+```text
+tpt-kinetix   containers, video, WebVTT, CENC ClearKey, packaging
+tpt-cadence   audio codecs
+tpt-audio     audio graph/mixing/I/O, if confirmed
+tpt-colour    colour conversion and HDR tone mapping
+tpt-raster    surface conversion and compositing
+tpt-webapi    HTMLMediaElement, MSE, WebCodecs, EME, TextTrack, MediaRecorder
+```
+
+A thin browser adapter may live inside `tpt-webapi` or as a feature-gated crate in
+`tpt-kinetix`. It does not justify a new media repo.
+
+### 5.4 The tpt-layout split
+
+`tpt-layout` is a deterministic document layout engine. Its documented deviations
+include: no scroll model, no stacking contexts, no viewport, `px`/`%` only,
+`line-height` and `white-space` not inherited, `line-height` lengths only,
+approximate flex min-content, no subgrid, no `border-collapse`.
+
+These are correct for its stated purpose: PDF, CAD title blocks, web UIs. They are
+insufficient for the general web.
+
+**Resolution:** `tpt-layout` keeps its single-pass document contract unchanged.
+`tpt-layout-web` owns the browser-specific layer:
+
+```text
+tpt-layout-web owns:
+  viewport and initial containing block
+  scroll containers, scroll offsets, scroll snap
+  position: fixed / sticky resolution
+  stacking context tree
+  font-relative and viewport/container units
+  CSS inheritance for line-height, white-space, text-indent
+  line-height numbers and percentages
+  intrinsic sizing requiring bounded iteration
+  border-collapse, subgrid, true min-content, as phased
+
+tpt-layout owns:
+  BoxTree arena and box geometry
+  block/inline flow, floats, margin collapsing
+  flex, grid, tables, multicol, pagination
+  incremental relayout boundaries
+```
+
+`tpt-layout-web` may call `tpt-layout` repeatedly. It may not fork its algorithms.
+
+---
+
+## 6. Process and trust model
+
+```text
+browser process (trusted, capability broker)
+├── shell, profiles, navigation, permissions, UI
+├── network process (sandboxed)
+│     tpt-net, tpt-websec, tpt-store, tpt-crypto
+├── GPU process (sandboxed)
+│     tpt-gpu, tpt-canvas backends, compositor
+├── media process (sandboxed)
+│     tpt-kinetix, tpt-cadence, tpt-audio, tpt-colour conversion
+└── renderer process (UNTRUSTED, one per site instance)
+      tpt-html, tpt-dom, tpt-css, tpt-layout, tpt-layout-web,
+      tpt-paint, tpt-text, tpt-js, tpt-wasm, tpt-webapi
+```
+
+Rules:
+
+1. The renderer is untrusted. All its inputs are hostile, including its own DOM.
+2. The renderer has **no ambient authority**. No filesystem, no network, no devices.
+   Every capability is granted explicitly by the browser process.
+3. IPC messages are schema-validated on receipt. Unknown or malformed messages
+   terminate the peer, not the broker.
+4. Site isolation is designed in Phase 0 and enforced by Phase 4. It is not retrofitted.
+5. Origin, site, and storage-key computation lives only in `tpt-websec`. No other crate
+   computes origins.
+6. Media demux/decode runs in the sandboxed media process. The renderer receives
+   frames, audio buffers, cues, and capability reports through granted handles.
+7. The media process does not fetch network resources. The network process fetches;
+   the media process decodes granted byte streams or shared buffers.
+8. EME key material is brokered. The media process receives only the keys needed for
+   the granted ClearKey session.
+
+Platform mechanisms come from `tpt-archon` where available. Browser policy lives in
+`tpt-browser` and `tpt-websec`.
+
+---
+
+## 7. Contracts
+
+This section is the reason this document exists.
+
+### 7.1 Identity contract
+
+There are three distinct identifier spaces. They are never interchangeable.
+
+```text
+NodeId   document tree identity (tpt-dom or AppFront)
+BoxId    layout box identity (tpt-layout BoxTree arena)
+StyleId  computed style identity (tpt-css arena)
+```
+
+Cardinality:
+
+```text
+one NodeId  -> 0..n BoxId   (display:none -> 0; inline across lines -> many;
+                             fragmentation -> many)
+one BoxId   -> 0..1 NodeId  (anonymous boxes and some pseudo-element boxes -> 0)
+one NodeId  -> 0..n StyleId (element + each generated pseudo-element)
+```
+
+Required structure, owned by `tpt-layout-web`:
+
+```rust
+pub struct FragmentMap {
+    // node -> its boxes, in paint-relevant order
+    // box -> originating node, if any
+    // pseudo-element boxes keyed by (node, pseudo)
+}
+```
+
+Rules:
+
+- All ids are generational. Slots are never reused within a document lifetime.
+- A stale id resolves to `None`. It must never alias a new object.
+- No crate casts between id spaces. Conversion goes through `FragmentMap`.
+- Cross-process ids are never raw pointers or arena indices; they are broker-issued
+  handles with a generation.
+
+### 7.2 Tree contract
+
+`tpt-css`, `tpt-layout-web`, and `tpt-paint` depend on an abstract tree, not on DOM.
+
+```rust
+pub trait StyleTree {
+    fn root(&self) -> NodeId;
+    fn parent(&self, n: NodeId) -> Option<NodeId>;
+    fn children(&self, n: NodeId) -> &[NodeId];
+    fn kind(&self, n: NodeId) -> NodeKind;
+    fn name(&self, n: NodeId) -> QualifiedName;
+    fn namespace(&self, n: NodeId) -> NamespaceId;
+    fn attributes(&self, n: NodeId) -> &Attributes;
+    fn state(&self, n: NodeId) -> ElementState;
+    fn inline_style(&self, n: NodeId) -> Option<&DeclarationBlock>;
+    fn scope(&self, n: NodeId) -> ScopeInfo;
+    fn shadow(&self, n: NodeId) -> ShadowInfo;
+    fn language(&self, n: NodeId) -> Option<&str>;
+    fn direction(&self, n: NodeId) -> Option<Direction>;
+}
+```
+
+Implementors: `tpt-dom` Web profile, AppFront adapter AppFront profile.
+
+Rules:
+
+- The tree contract carries no HTML-specific semantics. Tag names, attribute names
+  and states are opaque to the core.
+- Case sensitivity is declared by the adapter via `QualifiedName`, not assumed.
+- The core never mutates the tree. Mutation is the adapter’s job; the core receives
+  change notifications.
+
+### 7.3 Style contract — the two projections
+
+This is the most important seam in the system.
+
+`tpt-layout`’s `BoxStyle` is `Copy` and fixed-size. CSS computed style is not: it carries
+custom properties, font lists, gradients, transforms, filters, and shadows.
+
+Therefore computed style is split into two projections.
+
+```text
+tpt-css::ComputedStyle          source of truth, arena-backed, rich
+        │
+        ├── LayoutStyle  ──►  tpt-layout::BoxStyle   Copy, fixed-size, geometric
+        │
+        └── PaintStyle   ──►  tpt-paint              arena-backed, rich, visual
+```
+
+Ownership:
+
+- `tpt-css` owns `ComputedStyle` and the property registry.
+- `tpt-layout-web` owns the `ComputedStyle -> LayoutStyle` projection.
+- `tpt-paint` owns the `ComputedStyle -> PaintStyle` projection.
+
+Rules:
+
+1. Neither projection re-parses CSS. Both read typed computed values.
+2. Every property has exactly one projection owner, declared in the property registry
+   as `layout_effect` / `paint_effect`. A property may appear in both.
+3. If a property is in neither projection, that is a registered, reportable gap — not
+   a silent drop.
+4. `LayoutStyle` must remain `Copy`. Any property that cannot be represented in a
+   fixed-size `Copy` struct is resolved to a scalar or an index before projection.
+5. Layout never reads `PaintStyle`. Paint never reads `LayoutStyle` for geometry; it
+   reads `ComputedLayout`.
+
+This preserves `tpt-layout`’s existing contract without weakening CSS.
+
+### 7.4 Text measurement contract
+
+`tpt-layout` defines `TextMeasurer`. `tpt-text` implements it.
+
+Rules:
+
+1. `LineBox` carries its source byte range.
+2. The measurer is the sole authority for glyph advance, line height and breaking.
+   Layout does not estimate text.
+3. Font metrics required by CSS (`ex`, `ch`, `lh`, `line-height: normal`) are supplied
+   by the measurer through the environment, not guessed by layout.
+4. The adapter lives in one place and is versioned with the contract. Duplicate
+   git-pinned adapters are eliminated in Phase 0.
+5. Trailing-space handling, tab expansion and white-space collapsing are declared
+   explicitly in the contract.
+
+### 7.5 Numeric contract
+
+Three regimes exist today. They are all retained. The seams are specified.
+
+| Layer | Type | Representation |
+|---|---|---|
+| CSS computed values | `CssNum` | `f32`, canonical computed unit |
+| Layout geometry | `Px` | `i32`, 1/64 px |
+| Text metrics | `Fx` | 16.16 fixed point |
+| Raster / canvas | `f32` | premultiplied internally, straight at rest |
+| Colour transforms | `f32` / `f64` | `libm`, fixed operation order, no FMA |
+| Media timestamps | `Rational` | integer numerator/denominator timebase |
+
+Mandatory conversions:
+
+```text
+Fx  -> Px    : round to nearest 1/64; halves away from zero
+Px  -> f32   : exact
+f32 -> Px    : saturating; halves away from zero
+Px  -> Fx    : exact shift
+f32 -> u8    : tpt-raster::round_to_u8, the single rounding function
+```
+
+Rules:
+
+1. Halves round away from zero everywhere.
+2. No layer invents its own rounding. Conversion functions live in one place.
+3. Every seam has a round-trip test asserting the documented loss bound.
+4. `tpt-raster` keeps exactly one `f32 -> u8` path.
+5. Percentages and layout-dependent values stay unresolved in `ComputedStyle` until
+   layout supplies a containing block.
+6. Media PTS/DTS/duration are never stored as `f32`. They use rational timebases.
+   Conversion to presentation clock happens at the presentation boundary.
+
+### 7.6 Colour contract
+
+`tpt-colour` is the single colour authority.
+
+Rules:
+
+1. One canonical colour type, from `tpt-colour`. `tpt-canvas::Color` and
+   `tpt-raster` colour conversion become aliases or adapters, not rivals.
+2. Colour space is always carried explicitly. No untagged RGB triples cross a seam.
+3. Gamut mapping uses `tpt-colour-manage`’s CSS Colour 4 OKLCH path.
+4. Alpha invariant: surfaces are straight alpha at rest; compositing and filtering
+   operate in premultiplied space. Conversion happens at the raster boundary only.
+5. ICC handling for images and colour-gamut media queries goes through `tpt-colour-icc`.
+6. Video colour metadata is handled by §7.15.
+7. Determinism: fixed operation order, `libm`, no FMA.
+8. The LittleCMS oracle stays excluded from the workspace and never ships.
+
+### 7.7 Paint and stacking contract
+
+```text
+tpt-layout        -> ComputedLayout geometry + document-mode paint_order()
+tpt-layout-web    -> stacking context tree, scroll layers, clip hierarchy
+tpt-paint         -> DisplayList construction (tpt-canvas)
+tpt-canvas        -> DisplayList + backend dispatch
+tpt-raster / tpt-gpu -> pixels
+```
+
+Rules:
+
+1. Stacking contexts are owned by `tpt-layout-web`. `tpt-layout::paint_order()` is
+   document-mode only and must not be used for the Web profile.
+2. `tpt-paint` emits `tpt-canvas::DisplayList`. It does not rasterise.
+3. `tpt-paint` does not know about DOM, CSS parsing, or the cascade. It consumes
+   `PaintStyle` + `ComputedLayout` + stacking tree.
+4. Unsupported drawing operations are counted, not dropped, using `tpt-canvas`’s
+   `unsupported()` mechanism.
+5. CSS features not yet representable in `DisplayList` are registered gaps with
+   counters.
+
+### 7.8 Scroll and viewport contract
+
+Owned by `tpt-layout-web`. Consumed by the compositor and input pipeline.
+
+Rules:
+
+1. The viewport is the initial containing block. `position: fixed` resolves against it.
+2. `position: sticky` is resolved here, not approximated as relative.
+3. `overflow: scroll` produces a real scroll container, not `hidden`.
+4. Scroll offsets are applied at composite time for async scrolling; layout produces
+   unscrolled geometry plus scroll extents.
+5. Scroll state changes must not force full relayout. They invalidate composite, and
+   only relayout when a scroll-driven sizing dependency exists.
+6. `tpt-layout` remains scroll-free. Its document contract is unchanged.
+
+### 7.9 Environment and container feedback
+
+One environment object, provided by `tpt-browser`, consumed by CSS and layout.
+
+```rust
+pub struct Environment {
+    pub viewport: ViewportInfo,
+    pub font_metrics: FontMetricsProvider,
+    pub media: MediaQueryEnv,
+    pub containers: ContainerSizeProvider,
+    pub preferences: UserPreferences,
+    pub env_variables: EnvVariables,
+    pub colour: ColourCapabilities,
+    pub media_capabilities: MediaCapabilities,
+}
+```
+
+Container query feedback loop:
+
+```text
+1. Resolve style with unknown container sizes.
+2. Lay out to obtain container sizes.
+3. Re-resolve style for nodes inside size containers.
+4. Re-lay out affected subtrees.
+5. Repeat to a bounded maximum, default 4 passes.
+6. On non-convergence, use the last pass and record a diagnostic.
+```
+
+Rules:
+
+- The iteration bound is a constant, not a heuristic.
+- Iteration order is deterministic: document order.
+- Non-convergence is observable, never silent.
+- Only size containment participates. Style containment must not create a loop.
+
+### 7.10 Resource loading capability
+
+No engine crate performs I/O.
+
+```rust
+pub trait ResourceLoader {
+    fn request(&self, req: ResourceRequest) -> ResourceHandle;
+}
+```
+
+Rules:
+
+1. `tpt-css` resolves `url()` and `@import` to a request; it never fetches.
+2. `tpt-text` requests fonts; it never opens files or sockets.
+3. `tpt-media`, `tpt-kinetix`, `tpt-cadence`, and `tpt-canvas` request images/streams;
+   they never fetch.
+4. Every request passes `tpt-websec` policy checks in the network process before any
+   bytes move.
+5. The loader is a capability. A renderer without the grant cannot load anything.
+
+### 7.11 Script and bindings contract
+
+```text
+tpt-js  own VM  ─┐
+tpt-wasm         ─┼─► tpt-webidl generated bindings ─► tpt-dom / tpt-webapi
+tpt-vm-core opt  ─┘
+```
+
+Rules:
+
+1. JS and WASM do not share bytecode semantics. They may share a value/handle/GC/trap
+   substrate if one exists.
+2. No Cranelift, no LLVM-as-a-library. Tier-up is interpreter → own baseline or
+   copy-and-patch.
+3. All host objects are capability-scoped. A script cannot reach a host object it was
+   not granted.
+4. Bindings are generated from IDL, never hand-written per API.
+5. Every API declares exposure and secure-context rules. Unsupported APIs fail cleanly
+   with a registered not-implemented result, not a crash or silent no-op.
+6. Script execution is bounded by fuel and is terminable by the broker.
+
+### 7.12 IPC and capability contract
+
+Rules:
+
+1. Every message has a versioned schema. Deserialisation is fallible and bounded.
+2. Capabilities are unforgeable handles issued by the browser process. No ambient
+   authority anywhere.
+3. Shared memory regions are explicitly granted, sized, and revocable.
+4. Handle transfer is explicit; handles are never inferred from message contents.
+5. Every IPC surface has a fuzz target. Malformed input terminates the sender.
+6. Backpressure and cancellation are part of the contract, not optional.
+
+### 7.13 Persistence contract
+
+`tpt-model` is the schema and evolution authority for persisted state. `tpt-archon`
+or `tpt-store` is the storage mechanism.
+
+Persisted surfaces:
+
+```text
+profiles, settings, permissions, site settings
+bookmarks, history, downloads
+cookies, localStorage, IndexedDB records, Cache API, OPFS metadata
+session restore, extension storage later
+media capability cache, codec preference cache
+```
+
+Rules:
+
+1. Every persisted record type is a `tpt-model` `Model` with a version and migrations.
+2. Storage keys are computed by `tpt-websec`, never by the storage layer.
+3. Private browsing uses a separate, non-persisting store.
+4. `tpt-model`’s intent/capability access vocabulary gates sensitive fields.
+5. `tpt-version` and `tpt-replicate` are optional layers for history and sync. They
+   are not required for the browser to function and are not in the Phase 1–4 path.
+
+### 7.14 Conformance and invalidation contract
+
+Conformance:
+
+1. `tpt-testkit` is the harness. Its `suite` feature and per-file generation macro are
+   the WPT/test262 integration point.
+2. `tpt-wpt` is an adapter crate inside `tpt-testkit`, not a new repo.
+3. External suites are checked out separately in CI. Never vendored.
+4. Every repo maintains `SPEC_TRACE.md`: spec section → module → algorithm → tests →
+   external status → known gaps.
+5. Golden fixtures are MIT and owned by the repo. Regeneration is explicit.
+6. `tpt-testkit` is a dev-dependency only, enforced in every participating repo.
+
+Invalidation:
+
+```text
+adapter mutation -> StyleChange -> tpt-css restyle hint
+                 -> LayoutStyle projection delta -> tpt-layout relayout boundary
+                 -> stacking/scroll delta -> tpt-paint damage -> compositor
+```
+
+Rules:
+
+1. Each layer declares its own invalidation granularity. No layer forces a full
+   recompute for a local change.
+2. `tpt-layout`’s existing layout-boundary mechanism is the relayout unit.
+3. Scroll-only changes must not trigger relayout.
+4. Every invalidation path has a test asserting the result equals a full recompute.
+
+### 7.15 Media contract
+
+This section binds `tpt-kinetix`, `tpt-cadence`, `tpt-audio`, `tpt-colour`,
+`tpt-raster`, `tpt-webapi`, and the media process.
+
+#### 7.15.1 Authority
+
+```text
+tpt-kinetix   container demux/mux, video decode/encode, WebVTT, CENC ClearKey,
+              HLS/DASH packaging where present
+tpt-cadence   audio decode/encode
+tpt-audio     audio graph, mixing, I/O, if confirmed
+tpt-colour    YCbCr/RGB conversion, HDR transfer functions, tone mapping
+tpt-raster    surface formats and compositing
+tpt-webapi    HTMLMediaElement, MSE, WebCodecs, EME, TextTrack, MediaRecorder
+```
+
+The browser does not implement a second media stack. If a codec or container is not
+supported by the media authority, the browser reports unsupported; it does not wrap
+FFmpeg, symphonia, GStreamer, or platform media frameworks inside the engine core.
+
+Platform decoder routing may be added later as an explicit capability, but it is not
+part of the pure-Rust core contract.
+
+#### 7.15.2 Capability reporting
+
+Every media implementation exposes a capability matrix.
+
+Required flags:
+
+```text
+container
+codec
+profile
+level
+pixel_format
+sample_format
+decode
+encode
+pixel_exact
+deterministic
+real_time
+patent_clear
+publishable
+hardware_accelerated false in pure-Rust core
+```
+
+Web API mapping:
+
+```text
+HTMLMediaElement.canPlayType()
+navigator.mediaCapabilities.decodingInfo()
+navigator.mediaCapabilities.encodingInfo()
+WebCodecs.isConfigSupported()
+MediaRecorder.isTypeSupported()
+```
+
+Rules:
+
+1. Capability reports are truthful. Do not report `probably` merely because a container
+   is recognised.
+2. `pixel_exact` means byte-exact against the declared reference oracle.
+3. `deterministic` means same input produces same output across supported targets.
+4. `real_time` means the decode path satisfies the allocation/lock/panic contract.
+5. `patent_clear` and `publishable` control whether the capability is exposed in the
+   shipped browser.
+6. `smooth` and `powerEfficient` in MediaCapabilities are not claimed unless measured.
+7. `tpt-kinetix doctor` or equivalent capability checks are CI oracles, not marketing.
+
+#### 7.15.3 Codec publication policy
+
+Default shipped Web profile:
+
+| Codec/container | Policy |
+|---|---|
+| AV1 decode | Ship if pixel-exact and licence-audited. |
+| AV1 encode | Ship only if encoder backend licence passes P2. |
+| VP9 decode | Ship if pixel-exact and licence-audited. |
+| VP8 decode/encode | Ship if present and licence-audited. |
+| Opus decode/encode | Ship. |
+| Vorbis decode/encode | Ship. |
+| FLAC decode/encode | Ship. |
+| MP3 decode/encode | Ship only after patent/expiry review. |
+| WAV/AIFF/PCM | Ship. |
+| WebM/MKV | Ship. |
+| MP4/fMP4/CMAF | Ship for royalty-free payloads. |
+| Ogg | Ship. |
+| WebVTT | Ship. |
+| H.264 | Not in published browser graph unless platform-routed or legally cleared. |
+| AAC | Not in published browser graph until licensing decision is settled. |
+| HEVC | Not shipped. |
+| Widevine/FairPlay/PlayReady | Not shipped. |
+| EME ClearKey | Ship if CENC ClearKey path is verified. |
+
+`tpt-media` original codecs may be exposed in AppFront mode or as custom formats, but
+they are not required for general web compatibility.
+
+#### 7.15.4 Packet and frame types
+
+Media boundaries use explicit types, not opaque byte blobs.
+
+```rust
+pub struct MediaPacket {
+    pub stream_id: StreamId,
+    pub pts: Option<Rational>,
+    pub dts: Option<Rational>,
+    pub duration: Option<Rational>,
+    pub keyframe: bool,
+    pub data: Bytes,
+}
+
+pub struct VideoFrame {
+    pub format: PixelFormat,
+    pub coded_size: Size,
+    pub visible_rect: Rect,
+    pub planes: PlaneSet,
+    pub color: VideoColorMetadata,
+    pub pts: Rational,
+    pub duration: Option<Rational>,
+}
+
+pub struct AudioBuffer {
+    pub format: SampleFormat,
+    pub sample_rate: u32,
+    pub channels: ChannelLayout,
+    pub frames: u32,
+    pub pts: Rational,
+    pub duration: Option<Rational>,
+}
+```
+
+Rules:
+
+1. PTS/DTS/duration use rational timebases.
+2. Timebase is carried with the stream, not assumed.
+3. Frame ownership is explicit. Cross-process frames use granted shared-memory handles.
+4. A decoded frame is immutable once published.
+5. Dropping a frame is an explicit event, not a silent side effect.
+
+#### 7.15.5 Media clock and A/V sync
+
+The media clock lives in the media process or browser process, not in the renderer’s
+JS clock.
+
+Clock domains:
+
+```text
+audio clock
+video clock
+external clock
+wall clock
+compositor presentation clock
+```
+
+Rules:
+
+1. If audio is present and playing, audio is the default master clock.
+2. Video frames are presented, dropped, or repeated against the master clock.
+3. PTS is converted to the presentation clock at the presentation boundary.
+4. Seek flushes decoders, resets clocks, and enters preroll.
+5. Pause freezes the media clock.
+6. Playback rate changes scale the media clock, not the rational PTS values.
+7. Drift is measured and reported. It must not accumulate silently.
+8. `requestAnimationFrame` and media presentation are coordinated but not identical.
+
+#### 7.15.6 MSE contract
+
+`MediaSource` and `SourceBuffer` are implemented over `tpt-kinetix` demux and, where
+needed, remux.
+
+Rules:
+
+1. `appendBuffer` parses fMP4/WebM segments in the media process.
+2. Time ranges, buffered ranges, eviction, `timestampOffset`, and `appendWindow` are
+   owned by the MSE implementation, not by the codec.
+3. `abort()` terminates the current append safely.
+4. Parser errors are surfaced as MSE errors, not panics.
+5. Encrypted media uses CENC ClearKey only in the shipped permissive path.
+6. MSE does not grant network access. Fetching remains in the network process.
+
+#### 7.15.7 WebCodecs contract
+
+WebCodecs exposes the media authority directly, with capability checks.
+
+```text
+VideoDecoder
+VideoEncoder
+AudioDecoder
+AudioEncoder
+ImageDecoder
+VideoFrame
+AudioData
+EncodedVideoChunk
+EncodedAudioChunk
+```
+
+Rules:
+
+1. `configure()` validates against the capability matrix.
+2. `decode()` and `encode()` are asynchronous and cancellable.
+3. `flush()` drains without deadlocking.
+4. `close()` releases handles and shared memory.
+5. Transferable `VideoFrame`/`AudioData` objects use explicit ownership transfer.
+6. Unsupported configs fail with a DOMException, not a silent fallback.
+7. WebCodecs does not bypass origin or secure-context policy.
+
+#### 7.15.8 EME ClearKey contract
+
+Only ClearKey is implemented in the shipped permissive browser.
+
+Rules:
+
+1. Key system access is brokered by the browser process.
+2. Key material never enters the renderer.
+3. CENC `cenc` and `cbcs` paths are supported only where verified.
+4. License acquisition is a network capability, not a codec capability.
+5. No proprietary DRM plugin loading.
+6. EME failures are observable and do not crash the media process.
+
+#### 7.15.9 Text tracks and WebVTT
+
+WebVTT cues from `tpt-kinetix` become `TextTrackCue` objects.
+
+Rules:
+
+1. Cue timing uses the media rational timebase.
+2. Cue rendering goes through `tpt-text` and `tpt-paint`.
+3. Cue regions and styling follow the WebVTT/text-track specs.
+4. In-band WebVTT from MP4/WebM is demuxed, not fetched separately.
+5. Out-of-band WebVTT is fetched through `tpt-net` and `tpt-websec`.
+
+#### 7.15.10 MediaRecorder
+
+MediaRecorder uses available encoders and muxers.
+
+Default shipped path:
+
+```text
+audio: Opus
+video: AV1, if encoder backend passes licence audit
+container: WebM
+```
+
+Rules:
+
+1. `isTypeSupported()` reflects the capability matrix.
+2. Timeslice and blob assembly are owned by `tpt-webapi`.
+3. Encoding happens in the media process.
+4. Recording does not grant camera/microphone access. Capture is a separate permission.
+5. If VP9 encode is absent, do not report VP9 recording support.
+
+#### 7.15.11 WebRTC media
+
+`tpt-webrtc` provides transport. Media payloads use `tpt-cadence` and `tpt-kinetix`.
+
+Rules:
+
+1. Opus is the default audio codec.
+2. VP9/AV1 video support depends on verified decode/encode capability.
+3. RTP timestamp mapping uses explicit timebase conversion.
+4. Jitter, congestion control, and device capture are outside the codec contract.
+5. Camera/microphone access requires brokered permissions.
+
+#### 7.15.12 Video colour and HDR
+
+Video frames carry colour metadata.
+
+```rust
+pub struct VideoColorMetadata {
+    pub primaries: ColorPrimaries,
+    pub transfer: TransferCharacteristics,
+    pub matrix: MatrixCoefficients,
+    pub range: ColorRange,
+    pub mastering: Option<MasteringMetadata>,
+    pub content_light: Option<ContentLightMetadata>,
+}
+```
+
+Rules:
+
+1. YCbCr to RGB conversion goes through `tpt-colour`.
+2. BT.601, BT.709, BT.2020, sRGB, PQ, HLG are explicit, not guessed.
+3. HDR to SDR tone mapping uses `tpt-colour` when the output surface is SDR.
+4. HDR output preserves metadata when the display path supports it.
+5. No decoder writes directly to a raster surface without declared format and colour
+   conversion.
+6. Colour conversion is deterministic on the software path.
+
+#### 7.15.13 Pixel format and surface conversion
+
+Media frames may be I420, I422, I444, 10-bit, 12-bit, or other formats.
+`tpt-raster` surfaces are RGBA/Gray formats.
+
+Rules:
+
+1. Conversion is a declared step, not an implicit decoder side effect.
+2. Chroma siting and range are explicit.
+3. 10/12-bit formats convert through a documented precision path.
+4. Conversion allocation is bounded and, where required, real-time safe.
+5. The software conversion path is the deterministic reference.
+
+#### 7.15.14 Real-time safety
+
+Adopt `tpt-cadence`’s contract as the browser media standard.
+
+```text
+All allocation at open/init/configure.
+decode() allocation-free.
+decode() lock-free.
+decode() panic-free.
+```
+
+Rules:
+
+1. Audio decode in the audio callback must satisfy this contract.
+2. If a video decoder cannot satisfy it, decode runs in a media worker, not the audio
+   callback or compositor thread.
+3. Real-time violations are measured and reported.
+4. Fuzzing must not find allocation-triggered panics in decode paths.
+
+#### 7.15.15 HLS/DASH note
+
+`tpt-kinetix` HLS/DASH packaging is not automatically a browser client.
+
+The Web profile needs:
+
+```text
+manifest parsing
+variant selection
+segment fetching
+buffer management
+DRM/key broker integration
+failover
+```
+
+If `tpt-kinetix` provides a client crate, use it. Otherwise implement the client in
+`tpt-webapi`/`tpt-net` over the existing demux/decode authority. Do not assume packaging
+equals playback.
+
+#### 7.15.16 Updated tpt-kinetix verification checklist
+
+Because `tpt-kinetix` was just updated, Phase 0 must pin the new release and verify:
+
+```text
+latest commit/release tag
+crate/module list
+licence and deny.toml status
+whether tpt-kinetix-kg is excluded from production graphs
+whether any KG-generated code reached shipped decoders
+whether libzstd or other C dependencies are default-on
+whether splat/stream/tokio features are gated off for browser use
+whether rand_core or other duplicate dependencies remain
+whether AAC licensing decision is settled
+whether H.264 remains unpublished/platform-routed
+whether CENC ClearKey is verified
+whether fMP4/CMAF append path is exposed
+whether WebVTT demux/mux is exposed
+whether capability reporting is machine-readable
+whether wasm decode path is verified
+whether real-time allocation contract is documented
+whether timestamp and colour metadata types are public
+```
+
+Until verified, the browser spec requires these properties but does not assume the
+updated crate already satisfies them.
+
+---
+
+## 8. Workspace, dependency and toolchain policy
+
+The current stack has diamond git pins and divergent MSRVs. This is resolved in Phase 0.
+
+Rules:
+
+1. One workspace rooted at `tpt-browser`, with all participating crates as members
+   or path/patch dependencies.
+2. One `Cargo.lock`. Committed. Reviewed on change.
+3. One `[patch]` table pinning every tpt git dependency to a single commit.
+   No crate pins its own copy of another tpt crate.
+4. One `rust-toolchain.toml`. One MSRV for shipped code, set to the maximum required
+   by any member. Dev-dependency toolchain pins do not lower it.
+5. `cargo tree -d` must show no duplicate versions of any tpt crate. CI fails on
+   duplicates.
+6. `cargo deny check` runs licences, bans, sources and advisories across all targets
+   and all features, not just the host build.
+7. Licence allowlist: MIT, MIT OR Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib,
+   Unicode-3.0. Apache-2.0-only is forbidden. Other exceptions require a recorded
+   rationale in this document.
+8. Vendored or inlined stand-ins for crates that exist are forbidden after Phase -1.
+9. Publishing to crates.io is a later decision; the workspace must work without it.
+10. Browser media features must not enable:
+    ```text
+    tpt-kinetix-kg
+    libzstd-dependent splat features
+    live ingest/server features
+    tokio-dependent streaming features unless explicitly required
+    patent-encumbered unpublished codecs
+    ````
+11. If `rav1e` or another encoder backend is used, its licence and duplicate dependency
+    graph must pass P2 and §8.5.
+12. Media crates must expose a browser feature set that is decode/encode-focused, not
+    server-focused.
+
+---
+
+## 9. Phase -1 — de-stubbing and media gates
+
+Multiple repos carry inlined stand-ins for crates that now exist. Composition is unsafe
+until this is done.
+
+| Repo | Stale stand-in | Replace with |
+|---|---|---|
+| `tpt-canvas` | `math`, `color`, `text`, `raster`, `testkit` modules | `tpt-math`, `tpt-colour`, `tpt-text`, `tpt-raster`, `tpt-testkit` |
+| `tpt-raster` | `stubs/`: tpt-color, tpt-canvas, tpt-testkit | real crates |
+| `tpt-query` | local data model | `tpt-model` |
+| `tpt-replicate` | `stubs`: tpt-operations, tpt-primitives, tpt-uir | real crates |
+| `tpt-layout` | git-pinned `tpt-text` adapter in `tools/` | workspace-pinned single adapter |
+
+Method: follow `tpt-model`’s precedent — fold or replace, keep public paths stable,
+verify `cargo tree` shows no stub crates, update docs and changelogs.
+
+Also in Phase -1:
+
+- Rename `tpt-color` references to `tpt-colour`. Keep a deprecated alias only if needed
+  for migration, with a removal date.
+- Fix stale README claims.
+- Reconcile `tpt-text`’s claimed Unicode version against the actual data version and
+  record known failures.
+- Pin the updated `tpt-kinetix` commit/release.
+- Run the §7.15.16 media verification checklist.
+- Ensure `tpt-kinetix-kg` is not in the production graph.
+- Ensure browser media features do not pull C dependencies or server runtimes.
+- Resolve or explicitly gate AAC/H.264 publication policy.
+- Resolve duplicate dependency issues such as `rand_core` if present.
+
+Exit criterion: `cargo tree -d` clean, no stub crates anywhere, one colour type,
+one text engine, one lockfile, media capability matrix verified.
+
+---
+
+## 10. Determinism policy
+
+Determinism is a distinguishing property of this stack and is preserved. But it conflicts
+with CSS and media in specific places, and the conflict is resolved explicitly.
+
+### 10.1 Where determinism holds unconditionally
+
+- CSS parsing, selector matching, cascade ordering, computed values.
+- Colour transforms: `libm`, fixed order, no FMA.
+- Text shaping and paragraph layout: `Fx`, digest-checked native vs wasm.
+- Layout geometry: `Px`, integer arithmetic.
+- Display list construction and serialisation.
+- Media decode paths declared `pixel_exact` or `deterministic`.
+- Audio decode paths declared bit-exact or deterministic.
+
+### 10.2 Where CSS requires iteration
+
+`tpt-layout`’s rule is “no step iterates to convergence”. CSS intrinsic sizing,
+flex resolution, grid track sizing and container queries can require multiple passes.
+
+Resolution: the no-iteration rule applies to `tpt-layout`’s document contract.
+`tpt-layout-web` may iterate, subject to:
+
+```text
+constant documented maximum pass count
+deterministic iteration order: document order
+deterministic tie-breaking
+observable non-convergence diagnostics
+test asserting bounded result is stable across platforms
+```
+
+Bounded iteration is deterministic. Unbounded convergence is not. Only the former is
+permitted.
+
+### 10.3 Known determinism risk
+
+`tpt-raster` cross-platform byte identity must be verified. Since this is the
+pixel-producing layer, verification is a Phase 0 blocker.
+
+Required: native vs ARM vs wasm byte-identity tests on the full raster pipeline, with
+SIMD asserted bit-identical to scalar.
+
+Media decode determinism is reported per codec. Do not assume all codecs are
+pixel-exact. Use the capability matrix.
+
+### 10.4 Where determinism is explicitly not promised
+
+- Platform font rasterisation, if a platform rasteriser is ever used.
+- GPU floating-point results across drivers.
+- Network timing, animation wall-clock, and user input.
+- Hardware media decode, if added later.
+- Live streaming latency and jitter.
+
+These are quarantined and reported. The software raster path is the deterministic
+reference; the GPU path is checked against it with a tolerance budget.
+
+---
+
+## 11. Security and privacy
+
+1. Renderer is untrusted. All parsers are fuzzed and bounded.
+2. Origins, sites and storage keys computed only in `tpt-websec`.
+3. `:visited` must not leak history through computed style. A visited-policy restricts
+   applicable properties and lies to `getComputedStyle`. AppFront mode disables visited
+   semantics entirely.
+4. No engine crate performs I/O.
+5. Every permission is a broker-issued capability with an explicit prompt and persistence
+   rule.
+6. Private browsing is a separate storage universe.
+7. Resource limits are mandatory on every untrusted input: token count, nesting depth,
+   selector complexity, var/calc depth, rule count, script fuel, IPC message size,
+   image dimensions, decode memory, media packet size, sample count, cue count.
+8. Unsafe code is quarantined to platform crates and audited.
+9. No secret-dependent branching in policy decisions.
+10. Media demux/decode is sandboxed. Malformed media terminates the media worker, not
+    the browser.
+11. EME keys never enter the renderer.
+12. Media capability reports must not expose unpublished patent-encumbered codecs.
+13. `tpt-kinetix-kg` and similar source-ingestion tools are development-only and excluded
+    from shipped graphs.
+
+---
+
+## 12. Error handling
+
+1. No engine core panics on hostile input. Ever.
+2. Every parser has spec-defined error recovery and optional diagnostics.
+3. Unsupported features are counted and reported, never silently dropped.
+4. Limits produce diagnostics and safe recovery, not aborts.
+5. A renderer crash is contained; the broker survives and reports.
+6. A media decode error surfaces as a media error, not a browser crash.
+7. Capability mismatches fail cleanly: `NotSupportedError`, `NotSupportedError`, or
+   registered not-implemented result, depending on API.
+
+---
+
+## 13. Performance budgets
+
+Budgets are engineering targets, measured in CI via `tpt-testkit` benches.
+
+Phase 1 targets:
+
+```text
+CSS parse + cascade + style resolve: 10k-node static document, interactive-frame budget
+Layout: full pass and single-boundary relayout both measured
+Text: shape cache hit rate reported
+Paint: display list construction measured separately from rasterisation
+Raster: scalar and SIMD both measured; SIMD must not regress scalar
+```
+
+Media targets:
+
+```text
+Audio decode: real-time safe, allocation-free after init
+Video decode: measured per codec/profile/resolution
+MSE append: bounded memory, no unbounded buffered ranges
+WebCodecs: flush/close latency measured
+A/V sync: drift measured and reported
+Colour conversion: measured separately from decode
+```
+
+Rules:
+
+- No benchmark passes without a baseline. A missing baseline is a failure, not a pass.
+- Allocation counts are tracked for hot paths.
+- Determinism checks run in the same CI job as performance checks, so a speedup cannot
+  silently break byte identity.
+- Real-time audio violations are CI failures.
+
+---
+
+## 14. CI gates
+
+Every participating repo:
+
+```text
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+cargo test --no-default-features
+cargo build no_std target
+cargo build wasm32
+cargo deny check licenses bans sources advisories
+cargo tree -d
+unsafe audit
+prod-footprint check
+determinism digest check
+fuzz smoke
+spec-trace check
+bench regression
+```
+
+Browser-specific gates:
+
+```text
+no stub crates in production graph
+no tpt-kinetix-kg in production graph
+no C/-sys dependencies in pure-Rust core
+no default-on libzstd/splat/server features in browser media build
+no patent-encumbered unpublished codecs in shipped feature set
+media capability matrix matches compiled features
+media fuzz smoke
+real-time allocation test for audio decode
+CENC ClearKey conformance oracle
+WebVTT cue timing tests
+MSE append/eviction tests
+WebCodecs config/flush/close tests
+A/V sync drift test
+```
+
+---
+
+## 15. Milestones
+
+### Phase -1 — De-stub and media gates (§9)
+
+Exit: one lockfile, no stubs, one colour type, one text engine, `cargo tree -d` clean,
+updated `tpt-kinetix` pinned and verified.
+
+### Phase 0 — Contracts and workspace
+
+Deliver: this document ratified; completed repo inventory; workspace + patch table +
+single toolchain; identity/numeric/projection/media contracts implemented as shared
+types; `tpt-raster` cross-platform identity verified; conformance harness wired;
+media capability matrix verified.
+
+Exit: an empty renderer that composes every crate and passes all CI gates.
+
+### Phase 1 — Static AppFront render
+
+Deliver: `tpt-css` M0/M1; `tpt-layout-web` viewport + stacking + units + inheritance;
+`tpt-paint` DisplayList; `tpt-text` adapter promoted; window surface.
+
+Exit: a styled AppFront document renders to pixels, deterministically, on all targets.
+
+### Phase 2 — Static web render and basic media
+
+Deliver: `tpt-html`, `tpt-dom` tree + events no script, UA stylesheet, `tpt-url`,
+`tpt-encoding`, `tpt-net`, TLS, `tpt-store`, scroll model, basic `<audio>`/`<video>`
+progressive playback using `tpt-kinetix`/`tpt-cadence`.
+
+Exit: real pages load and render without JS. Royalty-free media plays. WPT scoreboard
+published.
+
+### Phase 3 — Interactive and advanced media
+
+Deliver: `tpt-websec`, `tpt-webidl`, `tpt-webapi`, `tpt-js`, `tpt-wasm`, workers,
+`tpt-navigation`, MSE, WebCodecs, EME ClearKey, TextTracks, MediaRecorder if encoders
+are cleared.
+
+Exit: interactive pages work. Origin model enforced. test262 scoreboard published.
+Media API conformance scoreboard published.
+
+### Phase 4 — Sandboxed
+
+Deliver: process split, capability IPC, site isolation, permission broker, sandboxed
+media process.
+
+Exit: renderer compromise does not yield ambient authority. Media parser compromise
+does not yield ambient authority. IPC fuzzed.
+
+### Phase 5 — Product
+
+Deliver: shell, devtools, accessibility, downloads, print, profiles, canvas, SVG,
+WebAudio, WebRTC media integration, optional sync.
+
+Exit: usable by humans.
+
+---
+
+## 16. Repo spec index
+
+Specs to write, in order, each conforming to this document:
+
+```text
+1. tpt-browser/DESIGN.md      this document
+2. tpt-layout-web/DESIGN.md   scroll, viewport, stacking, units, inheritance, iteration
+3. tpt-css/DESIGN.md          written; revise projections and numerics
+4. tpt-paint/DESIGN.md        DisplayList lowering, stacking consumption, gap counters
+5. tpt-dom/DESIGN.md          tree, events, shadow DOM, observers
+6. tpt-html/DESIGN.md         tokenizer, tree construction, quirks
+7. tpt-websec/DESIGN.md       origin/site, CORS, CSP, partitioning
+8. tpt-webidl/DESIGN.md       IDL parser, binding generation
+9. tpt-webapi/DESIGN.md       API registry over existing crates, including media APIs
+10. tpt-navigation/DESIGN.md  navigation, history, BFCache
+```
+
+Existing repos need contract-conformance addenda, not rewrites:
+
+```text
+tpt-layout      §7.3–7.5
+tpt-text        §7.4–7.5
+tpt-canvas      §7.6–7.7
+tpt-raster      §7.5–7.6, §10.3
+tpt-colour      §7.6, §7.15.12
+tpt-testkit     §7.14
+tpt-kinetix     §7.15, §8, §9, §11
+tpt-cadence     §7.15, §13
+tpt-audio       §7.15, if confirmed
+tpt-media       optional custom-format addendum
+```
+
+---
+
+## 17. Open questions
+
+1. What exactly changed in the latest `tpt-kinetix` update?
+2. Does the updated `tpt-kinetix` expose a browser-facing media facade, or only codec
+   and packaging crates?
+3. Is `tpt-kinetix-kg` fully excluded from production graphs?
+4. Did any KG-generated code reach shipped decoders?
+5. Is `libzstd` still default-on anywhere in the browser media path?
+6. Is the AAC licensing decision settled?
+7. Does H.264 remain unpublished/platform-routed?
+8. Is CENC ClearKey verified against the target browser APIs?
+9. Does `tpt-kinetix` provide an HLS/DASH client, or only packaging?
+10. Does `tpt-audio` exist and satisfy the audio graph/I/O contract?
+11. Does `tpt-net`, `tpt-js`, `tpt-url`, `tpt-encoding`, `tpt-sandbox`, `tpt-store` exist?
+12. Is there a shared id/arena primitive in `tpt-math` or `tpt-archon` that §7.1 should
+    use rather than defining new types?
+13. Does `tpt-canvas::DisplayList` already support everything §7.7 needs, or does it
+    need a versioned extension for CSS paint features?
+14. Does `tpt-text` support vertical writing modes to the degree `tpt-layout` does?
+15. Where does the compositor live: `tpt-nova`, `tpt-gpu`, or `tpt-browser`?
+16. Does `tpt-archon` provide capability IPC usable across OS processes, or only
+    in-process?
+17. Is `tpt-js` existing or new? If new, its spec is the largest single item in Phase 3.
+18. Numeric canonical type: keep `f32` for CSS computed values, or adopt a decimal type
+    from `tpt-math` for exact `calc()` semantics?
+19. MSRV: what is the maximum across the stack once de-stubbed and media is included?
+20. Does the AppFront tree already satisfy §7.2, or does it need an adapter crate?
+
+---
+
+## 18. Change control
+
+1. Contracts in §7 are versioned. A breaking change bumps the contract version and
+   requires updating every implementor in the same change set.
+2. Policy changes in §2 require an explicit revision with rationale, not an incidental
+   dependency addition.
+3. New participating repos must add themselves to §5 and declare which contracts they
+   implement or consume.
+4. Deviations are recorded in the repo’s `SPEC_TRACE.md` and surfaced in the browser’s
+   aggregate gap report. Silent deviation is a defect.
+5. The updated `tpt-kinetix` release must be pinned in Phase 0. Until then, §7.15.16
+   remains a verification checklist, not a set of settled facts.

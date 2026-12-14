@@ -1,0 +1,56 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# cargo-deny configuration (spec.txt §8.6, §2 P2, §8.7).
+#
+# Policy:
+# - Every dependency must be usable under the project licence (MIT OR Apache-2.0).
+# - Allowed licences: MIT, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0.
+# - "Apache-2.0" is deliberately NOT in the allow list. A dependency that is
+#   Apache-2.0 only is rejected. A dependency licensed "MIT OR Apache-2.0"
+#   passes, because its MIT option is allowed.
+# - MPL, GPL, LGPL and proprietary licences are rejected by omission.
+# - Run with: cargo deny check licenses bans sources advisories
+
+[graph]
+all-features = true
+
+[licenses]
+allow = [
+    "MIT",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+]
+confidence-threshold = 0.93
+
+[bans]
+multiple-versions = "deny"
+wildcards = "deny"
+deny = [
+    # Clean-room rule (spec §2.1, P3): CSS and HTML engines and parsers must not
+    # be wrapped or used as dependencies.
+    { name = "cssparser" },
+    { name = "selectors" },
+    { name = "lightningcss" },
+    { name = "stylo" },
+    { name = "servo-css-parser" },
+    { name = "html5ever" },
+    # Runtimes and engines excluded by spec §2.1 (P2 and P5).
+    { name = "wasmtime" },
+    { name = "cranelift" },
+    { name = "ffmpeg-sys" },
+    { name = "symphonia" },
+]
+skip = []
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = [
+    "https://github.com/tpt-solutions/",
+]
+
+[advisories]
+yanked = "deny"

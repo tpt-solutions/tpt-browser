@@ -1,0 +1,17 @@
+# Rust build output
+/target/
+**/*.rs.bk
+
+# Cargo lockfile is committed for the workspace (spec.txt §8.2). Do not ignore it.
+
+# Editors and OS files
+.vscode/
+.idea/
+*.swp
+Thumbs.db
+.DS_Store
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
