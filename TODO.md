@@ -45,11 +45,11 @@ Note: `tpt-browser` itself has no GitHub repo yet (404). It needs creating befor
 - [x] Clone the 12 GitHub-hosted repos into sibling folders (done: tpt-layout, tpt-canvas, tpt-raster, tpt-colour, tpt-cadence, tpt-testkit, tpt-query, tpt-model, tpt-webrtc, tpt-replicate, tpt-version, tpt-operations)
 - [x] Fetch `tpt-kinetix` (already cloned locally; up to date with origin/master at d9d5ddb, v0.3.0 release line)
 - [ ] `tpt-canvas`: replace stale `math`, `color`, `text`, `raster`, `testkit` modules with real crates
-- [ ] `tpt-raster`: replace `stubs/` (tpt-color, tpt-canvas, tpt-testkit) with real crates
+- [x] `tpt-raster`: replace `stubs/` (tpt-color, tpt-canvas, tpt-testkit) with real crates. Done: `Surface` implements `tpt_canvas::CanvasBackend`; stubs deleted; 0 test failures, clippy `-D warnings` clean, `thumbv7em-none-eabihf` and `wasm32` builds pass. Unsupported operations are counted, not drawn (stroke, glyphs, images, clip, blend, layers, blur, multi-stop gradients). `tpt-raster` owns rasterisation (decision 2026-12-28).
 - [ ] `tpt-query`: replace local data model with `tpt-model`
 - [ ] `tpt-replicate`: replace `stubs/` (tpt-operations, tpt-primitives, tpt-uir) with real crates
 - [ ] `tpt-layout`: replace git-pinned `tpt-text` adapter in `tools/` with a single workspace-pinned adapter
-- [ ] Rename `tpt-color` references to `tpt-colour` (keep a deprecated alias only if needed, with a removal date)
+- [ ] Rename `tpt-color` references to `tpt-colour` (keep a deprecated alias only if needed, with a removal date). Done in `tpt-raster`; still open in `tpt-canvas`, `tpt-text`, `tpt-testkit`, `tpt-colour`, `tpt-operations`.
 - [ ] Fix stale README claims across repos
 - [ ] `tpt-text`: reconcile claimed Unicode version with actual data version, record known failures
 - [ ] Pin the updated `tpt-kinetix` commit/release
@@ -77,7 +77,7 @@ Exit: an empty renderer that composes every crate and passes all CI gates.
 - [x] `deny.toml` with the allowlist from P2 and §8.7; `Apache-2.0`-only denied
 - [x] `Cargo.toml` package metadata: `license = "MIT OR Apache-2.0"`
 - [x] Add `.gitignore` (Rust target dir, editor files)
-- [ ] Decide the copyright header policy for source files (none, or one-line SPDX)
+- [x] Decide the copyright header policy for source files: one-line SPDX header on every source file (`SPDX-License-Identifier: MIT OR Apache-2.0`)
 
 ### 0.2 Workspace, toolchain and lockfile (spec §8)
 
@@ -91,21 +91,21 @@ Exit: an empty renderer that composes every crate and passes all CI gates.
 
 ### 0.3 Repo inventory (spec §5.2, §15 Phase 0)
 
-- [ ] Inventory table: each assumed/unknown crate gets a status (exists / stub / missing / pinned version)
-- [ ] Inventory covers: `tpt-math`, `tpt-simd`, `tpt-crypto`, `tpt-webrtc`, `tpt-gpu`, `tpt-archon`, `tpt-nova`, `tpt-media`, `tpt-wasm`, `tpt-audio`, `tpt-appfront`
-- [ ] Inventory covers unknown-status gaps: `tpt-net`, `tpt-js`, `tpt-url`, `tpt-encoding`, `tpt-sandbox`, `tpt-store`
-- [ ] Record the inventory in this repo (e.g. `docs/inventory.md`)
+- [x] Inventory table: each assumed/unknown crate gets a status (exists / stub / missing / pinned version). Pinned versions not checked: no `[patch]` yet.
+- [x] Inventory covers: `tpt-math`, `tpt-simd`, `tpt-crypto`, `tpt-webrtc`, `tpt-gpu`, `tpt-archon`, `tpt-nova`, `tpt-media`, `tpt-wasm`, `tpt-audio`, `tpt-appfront`
+- [x] Inventory covers unknown-status gaps: `tpt-net`, `tpt-js`, `tpt-url`, `tpt-encoding`, `tpt-sandbox`, `tpt-store`
+- [x] Record the inventory in this repo (`docs/inventory.md`)
 
 ### 0.4 Shared contract types (spec §7)
 
-- [ ] §7.1 identity: `NodeId`, `BoxId`, `StyleId` as generational ids; stale id resolves to `None`
+- [x] §7.1 identity: `NodeId`, `BoxId`, `StyleId` as generational ids; stale id resolves to `None` (`src/contracts/ids.rs`)
 - [ ] §7.1 `FragmentMap` struct (owned by `tpt-layout-web`; stub the type here)
 - [ ] §7.2 `StyleTree` trait
 - [ ] §7.3 `ComputedStyle` → `LayoutStyle` / `PaintStyle` projection types (`LayoutStyle` stays `Copy`)
 - [ ] §7.4 `TextMeasurer` trait contract (implemented by `tpt-text`)
-- [ ] §7.5 numeric types: `CssNum` (f32), `Px` (i32, 1/64 px), `Fx` (16.16), `Rational` timebase
-- [ ] §7.5 mandatory conversions in one module: `Fx→Px`, `f32→Px`, `Px→Fx`, `f32→u8` (`round_to_u8`); halves away from zero
-- [ ] §7.5 round-trip tests asserting each documented loss bound
+- [x] §7.5 numeric types: `CssNum` (f32), `Px` (i32, 1/64 px), `Fx` (16.16), `Rational` timebase (`src/contracts/numeric.rs`, `src/contracts/rational.rs`)
+- [x] §7.5 mandatory conversions in one module: `Fx→Px`, `f32→Px`, `Px→Fx`, `f32→u8` (`round_to_u8`); halves away from zero. `Px→f32` included. `round_to_u8` is a stand-in until `tpt-raster` exists.
+- [x] §7.5 round-trip tests asserting each documented loss bound (in `numeric.rs` and `rational.rs`)
 - [ ] §7.6 colour: one canonical colour type from `tpt-colour`, with `tpt-canvas::Color` as alias/adapter
 - [ ] §7.7 paint/stacking contract types (`DisplayList` reference, `unsupported()` counter)
 - [ ] §7.8 viewport and scroll contract types
@@ -120,9 +120,9 @@ Exit: an empty renderer that composes every crate and passes all CI gates.
 
 ### 0.5 Identity, numeric and colour tests
 
-- [ ] Generational id tests: stale id → `None`, no slot reuse
-- [ ] Numeric round-trip tests, one per seam (§7.5 rule 3)
-- [ ] Rounding tests: halves away from zero (§7.5 rule 1)
+- [x] Generational id tests: stale id → `None`, no slot reuse
+- [x] Numeric round-trip tests, one per seam (§7.5 rule 3)
+- [x] Rounding tests: halves away from zero (§7.5 rule 1)
 - [ ] Projection tests: `LayoutStyle` remains `Copy` (compile-time assert)
 
 ### 0.6 Raster determinism (spec §10.3, Phase 0 blocker)
@@ -318,7 +318,7 @@ Each becomes a verification task when its phase starts.
 - [ ] Q8 Is CENC ClearKey verified against the target browser APIs?
 - [ ] Q9 Does `tpt-kinetix` provide an HLS/DASH client, or only packaging?
 - [ ] Q10 Does `tpt-audio` exist and satisfy the audio graph/I/O contract?
-- [ ] Q11 Do `tpt-net`, `tpt-js`, `tpt-url`, `tpt-encoding`, `tpt-sandbox`, `tpt-store` exist?
+- [x] Q11 Do `tpt-net`, `tpt-js`, `tpt-url`, `tpt-encoding`, `tpt-sandbox`, `tpt-store` exist? Answered in `docs/inventory.md`: no local folder for the first five (also not on GitHub); `tpt-store` is a folder with source but no manifest.
 - [ ] Q12 Is there a shared id/arena primitive in `tpt-math` or `tpt-archon` that §7.1 should use?
 - [ ] Q13 Does `tpt-canvas::DisplayList` support everything §7.7 needs, or does it need a versioned extension?
 - [ ] Q14 Does `tpt-text` support vertical writing modes to the degree `tpt-layout` does?
