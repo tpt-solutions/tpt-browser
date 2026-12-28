@@ -20,7 +20,8 @@ Legend: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked (say why next t
 - [x] Sibling-repo edits: tracked only
 - [x] Platforms: all targets from Phase 0
 - [x] Spec file stays `spec.txt`
-- [x] Git repo initialised (no commits yet)
+- [x] Git repo initialised (three commits on master)
+- [x] Sibling dependencies are pinned via git revisions, not path dependencies (user decision 2026-12-29). A pinned revision must exist on GitHub, so sibling commits must be pushed before CI can use them.
 - [x] Rust toolchain: pinned to 1.100.1 in `rust-toolchain.toml`. MSRV set to 1.97 (highest declared MSRV among tpt-testkit, tpt-raster, tpt-simd, tpt-colour; revisit as members are added; spec §17 Q19).
 
 ---
@@ -28,7 +29,7 @@ Legend: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked (say why next t
 ## Phase -1: De-stub and media gates (spec §9)
 
 Exit: one lockfile, no stubs, one colour type, one text engine, `cargo tree -d` clean, media capability matrix verified.
-Tracked only. Sibling-repo edits are not started.
+Started 2026-12-29 on explicit instruction. Sibling edits are uncommitted and not pushed (see notes per item).
 
 Sibling folders found: `tpt-text`, `tpt-kinetix`, `tpt-math`, `tpt-simd`, `tpt-crypto`, `tpt-gpu`, `tpt-archon`, `tpt-nova`, `tpt-media`, `tpt-wasm`, `tpt-audio`, `tpt-appfront`, `tpt-store`, `tpt-css`, `tpt-html`, `tpt-dom`, `tpt-layout-web`, `tpt-paint`, `tpt-webidl`, `tpt-webapi`, `tpt-websec`, `tpt-navigation`, `tpt-uir`, `tpt-browser`.
 
@@ -44,20 +45,20 @@ Note: `tpt-browser` itself has no GitHub repo yet (404). It needs creating befor
 - [ ] Confirm whether the 8 not-found repos are private, unnamed differently, or not yet created
 - [x] Clone the 12 GitHub-hosted repos into sibling folders (done: tpt-layout, tpt-canvas, tpt-raster, tpt-colour, tpt-cadence, tpt-testkit, tpt-query, tpt-model, tpt-webrtc, tpt-replicate, tpt-version, tpt-operations)
 - [x] Fetch `tpt-kinetix` (already cloned locally; up to date with origin/master at d9d5ddb, v0.3.0 release line)
-- [ ] `tpt-canvas`: replace stale `math`, `color`, `text`, `raster`, `testkit` modules with real crates
+- [ ] `tpt-canvas`: replace stale `math`, `color`, `text`, `raster`, `testkit` modules with real crates (not started. `color` is still a stub of `tpt-colour`; the canonical type it should adapt to now exists in `tpt-colour` as `Colour<S, N>`, uncommitted)
 - [x] `tpt-raster`: replace `stubs/` (tpt-color, tpt-canvas, tpt-testkit) with real crates. Done: `Surface` implements `tpt_canvas::CanvasBackend`; stubs deleted; 0 test failures, clippy `-D warnings` clean, `thumbv7em-none-eabihf` and `wasm32` builds pass. Unsupported operations are counted, not drawn (stroke, glyphs, images, clip, blend, layers, blur, multi-stop gradients). `tpt-raster` owns rasterisation (decision 2026-12-28).
-- [ ] `tpt-query`: replace local data model with `tpt-model`
-- [ ] `tpt-replicate`: replace `stubs/` (tpt-operations, tpt-primitives, tpt-uir) with real crates
-- [ ] `tpt-layout`: replace git-pinned `tpt-text` adapter in `tools/` with a single workspace-pinned adapter
-- [ ] Rename `tpt-color` references to `tpt-colour` (keep a deprecated alias only if needed, with a removal date). Done in `tpt-raster`; still open in `tpt-canvas`, `tpt-text`, `tpt-testkit`, `tpt-colour`, `tpt-operations`.
+- [ ] `tpt-query`: replace local data model with `tpt-model` (not started. `tpt-query` has no `tpt-model` dependency; `tpt-model` keeps its code under `crates/`)
+- [ ] `tpt-replicate`: replace `stubs/` (tpt-operations, tpt-primitives, tpt-uir) with real crates (not started. No local `tpt-primitives` folder and it is not on the GitHub lists in this TODO. `crypto` is insecure by its own docs; `ed25519.rs` already uses `tpt-crypto-sig` behind a feature)
+- [ ] `tpt-layout`: replace git-pinned `tpt-text` adapter in `tools/` with a single workspace-pinned adapter (not started. `tools/text` pins `tpt-text` at `dc8f578`; `tpt-text` HEAD is `a241782`)
+- [x] Rename `tpt-color` references to `tpt-colour` (keep a deprecated alias only if needed, with a removal date). Done in `tpt-raster`, `tpt-canvas`, `tpt-text`; `tpt-testkit`, `tpt-colour`, `tpt-operations` had none in `*.rs`/`*.toml`. Markdown not checked.
 - [ ] Fix stale README claims across repos
 - [ ] `tpt-text`: reconcile claimed Unicode version with actual data version, record known failures
-- [ ] Pin the updated `tpt-kinetix` commit/release
-- [ ] Run the §7.15.16 media verification checklist (18 items)
-- [ ] Confirm `tpt-kinetix-kg` is not in any production graph
-- [ ] Confirm browser media features pull no C dependencies and no server runtimes
-- [ ] Resolve or explicitly gate AAC and H.264 publication policy (§7.15.3)
-- [ ] Resolve duplicate dependency issues (e.g. `rand_core`)
+- [x] Pin the updated `tpt-kinetix` commit/release (`84157b6`, equal to `origin/master`; tag `v0.3.0`). Fast-forwarded locally from `d9d5ddb`. Recorded in `docs/kinetix-verification.md`. No Cargo pin yet: none of its crates is a dependency of this repo.
+- [x] Run the §7.15.16 media verification checklist (17 items, not 18 as previously written). Result: 5 pass, 8 partial, 2 fail, 2 not checked. Details in `docs/kinetix-verification.md`.
+- [x] Confirm `tpt-kinetix-kg` is not in any production graph (default features; checked the graphs of the browser-relevant decoder crates)
+- [~] Confirm browser media features pull no C dependencies and no server runtimes (checked for `core`, `demux`, `mux`, `av1`, `vp9`, `bitstream`, `lossless`, `lean`: no `-sys`, `cc`, `tokio`. `rav1e` is an encoder pulled into `av1` with default features off; its build-script behaviour is not checked)
+- [~] Resolve or explicitly gate AAC and H.264 publication policy (§7.15.3) (`tpt-kinetix` `PATENTS.md` says neither is published. The browser-side gate is not written yet)
+- [~] Resolve duplicate dependency issues (e.g. `rand_core`) (`rand_core` is absent from every browser-relevant normal graph. `tpt-kinetix-av1` has 31 duplicate lines through `rav1e` 0.8.1)
 
 ---
 
@@ -84,7 +85,7 @@ Exit: an empty renderer that composes every crate and passes all CI gates.
 - [x] Root `Cargo.toml` workspace (single member `tpt-browser`); sibling path dependencies added as phases need them (§8.1)
 - [x] `rust-toolchain.toml` with a pinned channel (1.100.1)
 - [ ] Single `[patch]` table pinning every tpt git/path dependency to one commit (§8.3)
-- [~] `Cargo.lock` generated (committed once the first commit is made)
+- [x] `Cargo.lock` generated and committed (`--locked` used in CI)
 - [x] `cargo tree -d` shows no duplicate crates (no dependencies yet)
 - [x] No vendored or inlined stand-in crates (§8.8)
 - [ ] Browser media feature set excludes `tpt-kinetix-kg`, libzstd splat, server and tokio streaming features (§8.10)
@@ -99,31 +100,31 @@ Exit: an empty renderer that composes every crate and passes all CI gates.
 ### 0.4 Shared contract types (spec §7)
 
 - [x] §7.1 identity: `NodeId`, `BoxId`, `StyleId` as generational ids; stale id resolves to `None` (`src/contracts/ids.rs`)
-- [ ] §7.1 `FragmentMap` struct (owned by `tpt-layout-web`; stub the type here)
-- [ ] §7.2 `StyleTree` trait
-- [ ] §7.3 `ComputedStyle` → `LayoutStyle` / `PaintStyle` projection types (`LayoutStyle` stays `Copy`)
-- [ ] §7.4 `TextMeasurer` trait contract (implemented by `tpt-text`)
+- [x] §7.1 `FragmentMap` struct (owned by `tpt-layout-web`; type and tests in `src/contracts/fragment.rs`)
+- [x] §7.2 `StyleTree` trait (`src/contracts/tree.rs`; `inline_style` uses an associated type until `tpt-css` defines `DeclarationBlock`)
+- [x] §7.3 `ComputedStyle` → `LayoutStyle` / `PaintStyle` projection types (`src/contracts/style.rs`; projection functions live in `tpt-css`, `tpt-layout-web`, `tpt-paint`)
+- [x] §7.4 `TextMeasurer` trait contract (`src/contracts/text.rs`; implemented by `tpt-text`)
 - [x] §7.5 numeric types: `CssNum` (f32), `Px` (i32, 1/64 px), `Fx` (16.16), `Rational` timebase (`src/contracts/numeric.rs`, `src/contracts/rational.rs`)
 - [x] §7.5 mandatory conversions in one module: `Fx→Px`, `f32→Px`, `Px→Fx`, `f32→u8` (`round_to_u8`); halves away from zero. `Px→f32` included. `round_to_u8` is a stand-in until `tpt-raster` exists.
 - [x] §7.5 round-trip tests asserting each documented loss bound (in `numeric.rs` and `rational.rs`)
-- [ ] §7.6 colour: one canonical colour type from `tpt-colour`, with `tpt-canvas::Color` as alias/adapter
-- [ ] §7.7 paint/stacking contract types (`DisplayList` reference, `unsupported()` counter)
-- [ ] §7.8 viewport and scroll contract types
-- [ ] §7.9 `Environment` struct
-- [ ] §7.9 container-query loop: constant max 4 passes, document order, non-convergence diagnostic
-- [ ] §7.10 `ResourceLoader` capability trait (no I/O in engine crates)
-- [ ] §7.12 IPC: versioned message schema, bounded deserialisation, unforgeable handles (types only)
-- [ ] §7.13 persistence: `tpt-model`-based record types, version + migrations (types only)
-- [ ] §7.15.4 `MediaPacket`, `VideoFrame`, `AudioBuffer` types with rational timestamps
-- [ ] §7.15.12 `VideoColorMetadata` type (public)
-- [ ] §7.15.2 media capability matrix type with all required flags, including `hardware_accelerated = false`
+- [ ] §7.6 colour: one canonical colour type from `tpt-colour`, with `tpt-canvas::Color` as alias/adapter (`tpt-colour` now has `Colour<S, N>` with the space in the type, in `crates/tpt-colour-core/src/colour.rs`, uncommitted. The canvas adapter needs `tpt-colour` pinned by git revision, which needs the push)
+- [ ] §7.7 paint/stacking contract types (`DisplayList` reference, `unsupported()` counter) (blocked: needs `tpt-canvas`, spec Q13)
+- [x] §7.8 viewport and scroll contract types (`src/contracts/viewport.rs`)
+- [ ] §7.9 `Environment` struct (blocked: its fields are sibling-crate types, e.g. `FontMetricsProvider`, `MediaQueryEnv`)
+- [x] §7.9 container-query loop: constant max 4 passes, document order, non-convergence diagnostic (`src/contracts/container.rs`)
+- [x] §7.10 `ResourceLoader` capability trait (no I/O in engine crates) (`src/contracts/loader.rs`)
+- [x] §7.12 IPC: versioned message schema, bounded deserialisation, unforgeable handles (types only) (`src/contracts/ipc.rs`; no transport, no fuzz target yet)
+- [ ] §7.13 persistence: `tpt-model`-based record types, version + migrations (types only) (blocked: needs `tpt-model`)
+- [x] §7.15.4 `MediaPacket`, `VideoFrame`, `AudioBuffer` types with rational timestamps (`src/contracts/media.rs`; `Bytes` is `Vec<u8>` for now)
+- [x] §7.15.12 `VideoColorMetadata` type (public) (`src/contracts/video_color.rs`; provisional enums, re-point to `tpt-colour` when pinned)
+- [x] §7.15.2 media capability matrix type with all required flags, including `hardware_accelerated = false` (`src/contracts/media_caps.rs`; no default matrix, since flags need `tpt-kinetix` verification)
 
 ### 0.5 Identity, numeric and colour tests
 
 - [x] Generational id tests: stale id → `None`, no slot reuse
 - [x] Numeric round-trip tests, one per seam (§7.5 rule 3)
 - [x] Rounding tests: halves away from zero (§7.5 rule 1)
-- [ ] Projection tests: `LayoutStyle` remains `Copy` (compile-time assert)
+- [x] Projection tests: `LayoutStyle` remains `Copy` (compile-time assert)
 
 ### 0.6 Raster determinism (spec §10.3, Phase 0 blocker)
 
@@ -144,37 +145,37 @@ Exit: an empty renderer that composes every crate and passes all CI gates.
 - [ ] Real-time allocation test harness for audio decode (§7.15.14)
 - [ ] CENC ClearKey conformance oracle wired (may be placeholder until Phase 3)
 - [ ] WebVTT cue timing test harness
-- [ ] A/V sync drift test harness (§7.15.5)
+- [~] A/V sync drift test harness (§7.15.5): drift meter in `src/contracts/clock.rs`, tested; end-to-end harness needs decoders
 
 ### 0.9 Process skeleton (spec §6, Phase 0 exit)
 
-- [ ] Empty renderer composes every participating crate
-- [ ] Browser process skeleton: capability broker, shell placeholder
-- [ ] Renderer process skeleton: no ambient authority (types only in Phase 0)
-- [ ] Site isolation design recorded in a repo design doc (enforced Phase 4)
+- [ ] Empty renderer composes every participating crate (blocked: no sibling crate is a dependency yet)
+- [x] Browser process skeleton: capability broker, shell placeholder (`src/process/browser.rs`, `src/main.rs`)
+- [x] Renderer process skeleton: no ambient authority (types only in Phase 0) (`src/process/renderer.rs`)
+- [x] Site isolation design recorded in a repo design doc (enforced Phase 4) (`docs/site-isolation.md`)
 
 ### 0.10 CI gates (spec §14) — every repo
 
-- [ ] `cargo fmt --check`
-- [ ] `cargo clippy --all-targets -- -D warnings`
-- [ ] `cargo test`
-- [ ] `cargo test --no-default-features`
-- [ ] `cargo build` no_std target
-- [ ] `cargo build` wasm32 target
-- [ ] `cargo deny check licenses bans sources advisories` (all targets, all features)
-- [ ] `cargo tree -d` (fails on duplicates)
-- [ ] Unsafe audit (unsafe only in quarantined platform crates, P6)
-- [ ] Prod-footprint check
+- [x] `cargo fmt --check` (`.github/workflows/ci.yml`, job `fmt`)
+- [x] `cargo clippy --all-targets -- -D warnings` (job `test`, on Linux, Windows, macOS)
+- [x] `cargo test` (job `test`, on Linux, Windows, macOS)
+- [x] `cargo test --no-default-features` (job `test`)
+- [x] `cargo build` no_std target (`thumbv7em-none-eabihf`, job `nostd`; `std` is a default feature, `libm` supplies rounding)
+- [x] `cargo build` wasm32 target (job `wasm32`; target added to `rust-toolchain.toml`)
+- [x] `cargo deny check licenses bans sources advisories` (job `deps`; all-features is set in `deny.toml`)
+- [x] `cargo tree -d` (fails on duplicates; job `deps`)
+- [x] Unsafe audit (unsafe only in quarantined platform crates, P6) (CI job `browser-gates`; `unsafe_code = forbid`)
+- [x] Prod-footprint check (job `browser-gates` confirms `tpt-testkit` is absent from the production graph; checks only that exclusion)
 - [ ] Determinism digest check
-- [ ] Fuzz smoke
-- [ ] Spec-trace check (`SPEC_TRACE.md`)
+- [~] Fuzz smoke (in-process 200,000-input decoder test in `ipc.rs`; no cargo-fuzz target yet)
+- [x] Spec-trace check (`SPEC_TRACE.md`) (CI checks every contract and process module has a row; row content is not checked)
 - [ ] Bench regression (baseline required, missing baseline = fail)
 
 ### 0.11 Browser-specific CI gates (spec §14)
 
-- [ ] No stub crates in production graph
-- [ ] No `tpt-kinetix-kg` in production graph
-- [ ] No C or `-sys` dependencies in pure-Rust core (P5)
+- [x] No stub crates in production graph (current graph is this crate only)
+- [x] No `tpt-kinetix-kg` in production graph (CI job `browser-gates`)
+- [x] No C or `-sys` dependencies in pure-Rust core (P5) (CI job `browser-gates`)
 - [ ] No default-on libzstd/splat/server features in browser media build
 - [ ] No patent-encumbered unpublished codecs in shipped feature set
 - [ ] Media capability matrix matches compiled features

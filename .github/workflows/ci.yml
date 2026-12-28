@@ -1,0 +1,108 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# CI gates for tpt-browser (spec.txt §14, TODO.md §0.10 and §0.11).
+# The toolchain is pinned in rust-toolchain.toml; rustup installs it automatically.
+# Gates not yet wired (no_std build, fuzz smoke, determinism digest, bench regression,
+# prod-footprint, spec-trace check) are tracked in TODO.md and added as their inputs exist.
+
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+permissions:
+  contents: read
+
+jobs:
+  fmt:
+    name: fmt
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo fmt --all --check
+
+  test:
+    name: test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      - run: cargo test --locked --no-default-features
+
+  wasm32:
+    name: build wasm32
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo build --locked --target wasm32-unknown-unknown
+
+  nostd:
+    name: build no_std (thumbv7em-none-eabihf, spec §14)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # The library only; the binary uses std. Fails if any contract needs std.
+      - run: cargo build --locked --lib --no-default-features --target thumbv7em-none-eabihf
+
+  browser-gates:
+    name: unsafe audit and browser graph gates (spec §14, TODO §0.10-0.11)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: unsafe appears in no source file (P6; the crate also sets unsafe_code = forbid)
+        run: |
+          if grep -rnw unsafe src; then
+            echo "unsafe found in src"
+            exit 1
+          fi
+      - name: no -sys, C, excluded or forbidden-engine crate in the normal/build graph
+        run: |
+          tree=$(cargo tree --locked -e normal,build --prefix none 2>/dev/null)
+          if echo "$tree" | grep -E '(-sys|tpt-kinetix-kg|ffmpeg|libzstd|wasmtime|cranelift|symphonia|cssparser|html5ever|lightningcss|stylo)'; then
+            echo "forbidden crate in graph"
+            exit 1
+          fi
+      - name: production graph excludes tpt-testkit (dev-dependency only, spec §7.14 rule 6)
+        run: |
+          normal=$(cargo tree --locked -e normal,build --prefix none 2>/dev/null)
+          if echo "$normal" | grep -q "tpt-testkit"; then
+            echo "tpt-testkit in production graph"
+            exit 1
+          fi
+      - name: every contract and process module has a row in SPEC_TRACE.md (module coverage only)
+        run: |
+          status=0
+          for f in src/contracts/*.rs src/process/*.rs; do
+            case "$(basename "$f")" in mod.rs) continue ;; esac
+            if ! grep -qF "$f" SPEC_TRACE.md; then
+              echo "$f is not listed in SPEC_TRACE.md"
+              status=1
+            fi
+          done
+          exit $status
+
+  deps:
+    name: licences, bans, sources, advisories, duplicates
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check licenses bans sources advisories
+      - name: cargo tree -d must print nothing (no duplicate crates)
+        run: |
+          out=$(cargo tree -d 2>/dev/null)
+          if [ -n "$out" ]; then
+            echo "$out"
+            echo "duplicate crate versions found"
+            exit 1
+          fi

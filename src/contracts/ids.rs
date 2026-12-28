@@ -7,7 +7,8 @@
 //! stale id resolves to `None`. Slots are never reused for new values, so an
 //! old id can never alias a new entry.
 
-use std::marker::PhantomData;
+use alloc::vec::Vec;
+use core::marker::PhantomData;
 
 /// Common behaviour of the three generational id types.
 pub trait ArenaId: Copy + Eq {
@@ -20,7 +21,7 @@ pub trait ArenaId: Copy + Eq {
 macro_rules! define_id {
     ($(#[$meta:meta])* $name:ident) => {
         $(#[$meta])*
-        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
         pub struct $name {
             index: u32,
             generation: u32,

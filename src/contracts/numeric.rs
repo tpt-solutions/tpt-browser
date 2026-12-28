@@ -87,7 +87,7 @@ pub fn px_to_f32(px: Px) -> f32 {
 pub fn f32_to_px(value: f32) -> Px {
     // `f32::round` rounds halves away from zero. `as` saturates at the i32
     // bounds and maps NaN to 0.
-    Px((value * PX_UNITS_PER_PX as f32).round() as i32)
+    Px(libm::roundf(value * PX_UNITS_PER_PX as f32) as i32)
 }
 
 /// `f32 -> u8`: the single rounding path for colour channels (spec §7.5 rule 4).
@@ -100,7 +100,7 @@ pub fn round_to_u8(value: f32) -> u8 {
     } else {
         value.clamp(0.0, 255.0)
     };
-    clamped.round() as u8
+    libm::roundf(clamped) as u8
 }
 
 #[cfg(test)]
