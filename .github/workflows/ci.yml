@@ -106,3 +106,17 @@ jobs:
             echo "duplicate crate versions found"
             exit 1
           fi
+
+  fuzz-smoke:
+    name: fuzz smoke (IPC envelope decoder, spec §7.12, TODO §0.10)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: install nightly and cargo-fuzz
+        run: |
+          rustup toolchain install nightly --profile minimal
+          cargo +nightly install cargo-fuzz --locked
+      # libFuzzer needs Linux or macOS; it does not link on the Windows MSVC toolchain.
+      - name: run decode_envelope for 200,000 inputs
+        working-directory: fuzz
+        run: cargo +nightly fuzz run decode_envelope -- -runs=200000
