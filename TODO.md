@@ -228,9 +228,9 @@ Exit: real pages load and render without JS. Royalty-free media plays. WPT score
 
 - [ ] `tpt-html`: tokenizer, tree construction, quirks, foreign content, serialisation (clean-room, §2.1)
 - [ ] `tpt-dom`: live DOM, events, shadow DOM, observers
-- [ ] `tpt-url` (missing; confirm or create)
-- [ ] `tpt-encoding` (missing; confirm or create)
-- [ ] `tpt-net` (missing; confirm or create), with TLS and `tpt-websec` checks
+- [~] `tpt-url`: skeleton repo created 2026-12-31 (`../tpt-url`, local, unpushed, `spec.txt` copied). Implementation is Phase 2.
+- [~] `tpt-encoding`: skeleton repo created 2026-12-31 (`../tpt-encoding`, local, unpushed, `spec.txt` copied). Implementation is Phase 2.
+- [~] `tpt-net`: skeleton repo created 2026-12-31 (`../tpt-net`, local, unpushed, `spec.txt` copied). TLS and `tpt-websec` checks are Phase 2 work.
 - [ ] `tpt-store` (exists; confirm status)
 - [ ] Scroll model in `tpt-layout-web` (§7.8 rules 3–5)
 - [ ] UA stylesheet
@@ -253,7 +253,7 @@ Exit: interactive pages work. Origin model enforced. test262 scoreboard publishe
 - [ ] `tpt-websec`: origin/site model, CORS, CSP, COOP/COEP, HSTS, partitioning, permissions policy (only place that computes origins, §6 rule 5)
 - [ ] `tpt-webidl`: IDL parser and binding generator (§7.11 rule 4)
 - [ ] `tpt-webapi`: API registry over existing crates
-- [ ] `tpt-js`: VM (existing or new; spec §17 Q17, largest single item in Phase 3)
+- [~] `tpt-js`: VM. Skeleton repo created 2026-12-31 (`../tpt-js`, local, unpushed, `spec.txt` copied). Existing or new is still open (spec §17 Q17). The VM is the largest single item in Phase 3.
 - [ ] `tpt-wasm` integration via `tpt-webidl` bindings
 - [ ] Script fuel and broker termination (§7.11 rule 6)
 - [ ] Workers
@@ -327,7 +327,7 @@ Each becomes a verification task when its phase starts.
 - [ ] Q14 Does `tpt-text` support vertical writing modes to the degree `tpt-layout` does?
 - [ ] Q15 Where does the compositor live: `tpt-nova`, `tpt-gpu`, or `tpt-browser`?
 - [ ] Q16 Does `tpt-archon` provide capability IPC across OS processes, or only in-process?
-- [ ] Q17 Is `tpt-js` existing or new?
+- [ ] Q17 Is `tpt-js` existing or new? (still open; a skeleton repo now exists)
 - [ ] Q18 Numeric type for CSS computed values: keep `f32`, or adopt a decimal from `tpt-math` for exact `calc()`?
 - [ ] Q19 MSRV: maximum across the stack once de-stubbed and media is included?
 - [ ] Q20 Does the AppFront tree already satisfy §7.2, or does it need an adapter crate?
