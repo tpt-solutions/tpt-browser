@@ -17,6 +17,7 @@ Legend: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked (say why next t
 - [x] Dependency allowlist: MIT, MIT OR Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0. Apache-2.0-only forbidden.
 - [x] AAC and H.264: excluded entirely (2026-12-31). Proprietary licences; the project avoids them, not gates them. CI `browser-gates` forbids `out-kinetix-h264` and the AAC crate names.
 - [x] `tpt-canvas` stand-ins (2026-12-31): `raster` deleted, `testkit` replaced by `tpt-testkit`, `math` on `tpt-math`, `text::StrokeFont` kept as the canvas's own test font.
+- [x] `tpt-canvas` dev-only duplicate `syn` (2026-12-31, accepted and recorded). `cargo tree -d` lists `syn` 2.0.119 and 3.0.9. The normal and build graphs have one `syn`, so the duplicate is dev-only. Dropping `tpt-benchmark` from `tpt-canvas-bench` would not clear it: `tpt-testkit` also reaches `syn` 3 through `serde_derive`, and `syn` 2 comes from `windows-implement` under `tpt-prism-gpu`. A clean `cargo tree -d` needs changes in sibling repos (`tpt-testkit`, `tpt-benchmark`, `tpt-prism`), not started. Phase -1's exit says `cargo tree -d` clean; this exception needs the owner's confirmation before Phase -1 closes.
 - [x] Scope of this checklist: full roadmap, Phase 0 broken down in detail
 - [x] New repos live as sibling folders (§5.3)
 - [x] Sibling-repo edits: tracked only
@@ -49,7 +50,7 @@ Note: `tpt-browser` exists on GitHub (public API returns 200; `origin/master` is
 - [x] Fetch `tpt-kinetix` (already cloned locally; up to date with origin/master at d9d5ddb, v0.3.0 release line)
 - [x] `tpt-canvas`: replace stale stand-in modules with real crates (2026-12-31). `math` runs on `tpt-math-linalg-fixed` (`b6eda3a`). `color` is an alias of `tpt-colour` (`f5911a8`). `testkit` is `tpt-testkit` (`56c599e`), as a dev-dependency only. `raster` is deleted, because `tpt-raster` depends on the canvas. Stroke area tests use `tpt-raster` in `tests/stroke_area.rs`. `text` keeps `StrokeFont` as the canvas's own test font (decision). Canvas is pushed.
 - [x] `tpt-raster`: replace `stubs/` (tpt-color, tpt-canvas, tpt-testkit) with real crates. Done: `Surface` implements `tpt_canvas::CanvasBackend`; stubs deleted; 0 test failures, clippy `-D warnings` clean, `thumbv7em-none-eabihf` and `wasm32` builds pass. Unsupported operations are counted, not drawn (stroke, glyphs, images, clip, blend, layers, blur, multi-stop gradients). `tpt-raster` owns rasterisation (decision 2026-12-28).
-- [~] `tpt-query` on `tpt-model` (decided 2026-12-31, option A: keep the entity model; use `tpt-model` for schema and persistence). Done in `tpt-query`: optional `model` feature pinned to `tpt-model` `59699b3`, scalar field-kind mapping, round-trip tests (`cargo test --features model`), mapping doc (`docs/model-mapping.md`). Still open: composite kinds (`List`, `Map`, `Aabb`, `Any`) need decisions; persistence adapter waits for §7.13. Spec §9 wording updated.
+- [~] `tpt-query` on `tpt-model` (decided 2026-12-31, option A: keep the entity model; use `tpt-model` for schema and persistence). Done in `tpt-query`: optional `model` feature pinned to `tpt-model` `59699b3`, scalar field-kind mapping, `Aabb` as a named struct of six `F64` (`min_x`..`max_z`, commit `927d465`), round-trip tests (`cargo test --features model`), mapping doc (`docs/model-mapping.md`). Still open: `List`, `Map` and `Any` need decisions; the persistence adapter waits for §7.13. Spec §9 wording updated.
 - [ ] `tpt-replicate`: replace `stubs/` (tpt-operations, tpt-primitives, tpt-uir) with real crates (decided: keep `ActorId` as a `u64` and do not use `tpt-primitives` for it; relabelled in `f4155f7`. `tpt-operations`' `State`/`Operation` and `tpt-uir`'s types have different shapes from the stubs (apply-based, no state hash, snapshot encoding or compaction), so replacing them is a redesign, not a rename. Not started. Option B, decided and committed `a203eb1`: the keyed-hash signer, `shared_secret` and `sim` compile only with `insecure-keyed-hash`. Tests and examples enable it through a dev-dependency. A default downstream build cannot call `shared_secret`, checked with a scratch crate. The `tpt-operations`/`tpt-uir` redesign is deferred)
 - [~] `tpt-layout`: replace git-pinned `tpt-text` adapter in `tools/` with a single workspace-pinned adapter. Done in part (uncommitted): `tools/text` now pins `tpt-text` at `a241782cdb19f3ac2e85bb9074c9a0879b4d53ba` (the `origin/master` HEAD, was `dc8f578`). Its tests pass with `--locked`. Still open: `tools/` holds four separate workspaces with their own lockfiles, so one workspace pin needs the tpt-browser `[patch]` table, which needs the push
 - [x] Rename `tpt-color` references to `tpt-colour` (keep a deprecated alias only if needed, with a removal date). Done in `tpt-raster`, `tpt-canvas`, `tpt-text`; `tpt-testkit`, `tpt-colour`, `tpt-operations` had none in `*.rs`/`*.toml`. Markdown not checked.
@@ -228,9 +229,9 @@ Exit: real pages load and render without JS. Royalty-free media plays. WPT score
 
 - [ ] `tpt-html`: tokenizer, tree construction, quirks, foreign content, serialisation (clean-room, §2.1)
 - [ ] `tpt-dom`: live DOM, events, shadow DOM, observers
-- [~] `tpt-url`: skeleton repo created 2026-12-31 (`../tpt-url`, local, unpushed, `spec.txt` copied). Implementation is Phase 2.
-- [~] `tpt-encoding`: skeleton repo created 2026-12-31 (`../tpt-encoding`, local, unpushed, `spec.txt` copied). Implementation is Phase 2.
-- [~] `tpt-net`: skeleton repo created 2026-12-31 (`../tpt-net`, local, unpushed, `spec.txt` copied). TLS and `tpt-websec` checks are Phase 2 work.
+- [~] `tpt-url`: skeleton repo created 2026-12-31 (`../tpt-url`, pushed, `spec.txt` copied; CI gates and `deny.toml` committed locally as `824b421`, not pushed). Implementation is Phase 2.
+- [~] `tpt-encoding`: skeleton repo created 2026-12-31 (`../tpt-encoding`, pushed, `spec.txt` copied; CI gates and `deny.toml` committed locally as `ee6d275`, not pushed). Implementation is Phase 2.
+- [~] `tpt-net`: skeleton repo created 2026-12-31 (`../tpt-net`, pushed, `spec.txt` copied; CI gates and `deny.toml` committed locally as `54f803f`, not pushed). TLS and `tpt-websec` checks are Phase 2 work.
 - [ ] `tpt-store` (exists; confirm status)
 - [ ] Scroll model in `tpt-layout-web` (§7.8 rules 3–5)
 - [ ] UA stylesheet
@@ -253,7 +254,7 @@ Exit: interactive pages work. Origin model enforced. test262 scoreboard publishe
 - [ ] `tpt-websec`: origin/site model, CORS, CSP, COOP/COEP, HSTS, partitioning, permissions policy (only place that computes origins, §6 rule 5)
 - [ ] `tpt-webidl`: IDL parser and binding generator (§7.11 rule 4)
 - [ ] `tpt-webapi`: API registry over existing crates
-- [~] `tpt-js`: VM. Skeleton repo created 2026-12-31 (`../tpt-js`, local, unpushed, `spec.txt` copied). Existing or new is still open (spec §17 Q17). The VM is the largest single item in Phase 3.
+- [~] `tpt-js`: VM. Skeleton repo created 2026-12-31 (`../tpt-js`, pushed, `spec.txt` copied; CI gates and `deny.toml` committed locally as `e2d3d3a`, not pushed). Existing or new is still open (spec §17 Q17). The VM is the largest single item in Phase 3.
 - [ ] `tpt-wasm` integration via `tpt-webidl` bindings
 - [ ] Script fuel and broker termination (§7.11 rule 6)
 - [ ] Workers

@@ -22,14 +22,14 @@ The spec's §7.15.16 block lists **17** items. `TODO.md` said 18. This report us
 | 11 | CENC ClearKey verified | partial | Tests exist (`tpt-kinetix-cli/tests/cenc_package.rs`, `live_cenc.rs`). `pssh_clearkey` is public in `tpt-kinetix-mux`. Not run here. Verification against the target browser APIs is open (TODO Q8). |
 | 12 | fMP4/CMAF append path exposed | partial | `FragmentWriter` (fMP4 writing) is public in `tpt-kinetix-mux`. An MSE-style append parser was not found. |
 | 13 | WebVTT demux/mux exposed | partial | `tpt-kinetix-core::webvtt` is public. `tpt-kinetix-demux` exposes `MkvCue`. A WebVTT demux API for the browser was not found. |
-| 14 | Capability reporting machine-readable | fail | `tpt-kinetix-cli` `doctor` prints `[tag] message` lines (`doctor.rs:179`). There is no structured output. Spec §7.15.2 requires a matrix. |
+| 14 | Capability reporting machine-readable | pass (kinetix `d2fe49d`, not yet pinned) | `tpt-kinetix doctor --json` prints one object: `container`, `playable`, `failures`, `tracks` (kind, codec, size), `findings` (level, message). Unit-tested; smoke-run on a hand-built IVF. The browser's matrix (`src/contracts/media_caps.rs`) has no default records, so nothing is checked against it yet. |
 | 15 | WASM decode path verified | partial | CI builds only `tpt-kinetix-core` and `tpt-kinetix-demux` for `wasm32`. The AV1 and VP9 decoders are not built for wasm. |
 | 16 | Real-time allocation contract documented | fail | `docs/PERFORMANCE.md` does not mention allocation. No doc found that states the §7.15.14 contract. |
 | 17 | Timestamp and colour metadata types public | partial | `pub struct VideoColor` in `tpt-kinetix-core/src/stream.rs`. No public timebase or rational timestamp type was found in `core`. |
 
 ## Blocking findings for the browser
 
-- Item 14 (no machine-readable capability report) means the browser cannot read `tpt-kinetix`'s capabilities. §7.15.2 rule 7 needs them as a CI oracle.
+- Item 14 is resolved in kinetix (`doctor --json`). The browser still needs a check that reads that JSON against `CapabilityMatrix` records; that check waits until the matrix has records that `tpt-kinetix` verification supports.
 - Item 16 means §7.15.14 (real-time decode) cannot be claimed.
 - Item 8 means the AV1 decoder's production graph has duplicate versions. `multiple-versions = "deny"` in `tpt-kinetix`'s own `deny.toml` should reject this, so the workspace policy and the graph disagree. Not verified by running `cargo deny`.
 - Item 6: the splat crate's default feature brings in C code. This is not in the browser graph. It stays a workspace-level default that the browser must never enable.
