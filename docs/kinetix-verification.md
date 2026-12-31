@@ -24,7 +24,7 @@ The spec's §7.15.16 block lists **17** items. `TODO.md` said 18. This report us
 | 13 | WebVTT demux/mux exposed | partial | `tpt-kinetix-core::webvtt` is public. `tpt-kinetix-demux` exposes `MkvCue`. A WebVTT demux API for the browser was not found. |
 | 14 | Capability reporting machine-readable | pass (kinetix `d2fe49d`, not yet pinned) | `tpt-kinetix doctor --json` prints one object: `container`, `playable`, `failures`, `tracks` (kind, codec, size), `findings` (level, message). Unit-tested; smoke-run on a hand-built IVF. The browser's matrix (`src/contracts/media_caps.rs`) has no default records, so nothing is checked against it yet. |
 | 15 | WASM decode path verified | partial | CI builds only `tpt-kinetix-core` and `tpt-kinetix-demux` for `wasm32`. The AV1 and VP9 decoders are not built for wasm. |
-| 16 | Real-time allocation contract documented | fail | `docs/PERFORMANCE.md` does not mention allocation. No doc found that states the §7.15.14 contract. |
+| 16 | Real-time allocation contract documented | fail (contract now written; code does not meet it) | `tpt-kinetix/docs/real-time-contract.md` (2027-01-01) states the §7.15.14 contract and the status per decoder. `RealtimeDecoder::decode` fails allocation-free: it copies slices and clones the reference each call. Lock-free passes for that path; panic-free is not verified. AV1 and VP9 are not checked. |
 | 17 | Timestamp and colour metadata types public | partial | `pub struct VideoColor` in `tpt-kinetix-core/src/stream.rs`. No public timebase or rational timestamp type was found in `core`. |
 
 ## Blocking findings for the browser
