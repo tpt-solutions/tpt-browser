@@ -1117,7 +1117,7 @@ until this is done.
 |---|---|---|
 | `tpt-canvas` | `math`, `color`, `text`, `raster`, `testkit` modules | `tpt-math`, `tpt-colour`, `tpt-text`, `tpt-raster`, `tpt-testkit` |
 | `tpt-raster` | `stubs/`: tpt-color, tpt-canvas, tpt-testkit | real crates |
-| `tpt-query` | local data model | `tpt-model` |
+| `tpt-query` | local data model, used for schema and persistence | `tpt-model` for schema and persistence; the entity model stays (decision 2026-12-31) |
 | `tpt-replicate` | `stubs`: tpt-operations, tpt-primitives, tpt-uir | real crates |
 | `tpt-layout` | git-pinned `tpt-text` adapter in `tools/` | workspace-pinned single adapter |
 
