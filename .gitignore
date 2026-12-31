@@ -15,3 +15,8 @@ Thumbs.db
 .env
 .env.*
 !.env.example
+
+# cargo-fuzz run output (fuzz/ is its own workspace)
+/fuzz/target/
+/fuzz/corpus/
+/fuzz/artifacts/

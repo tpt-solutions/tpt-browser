@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# cargo-fuzz harness for the IPC envelope decoder (spec.txt §7.12, TODO.md §0.10 fuzz smoke).
+# Separate workspace on purpose: libfuzzer-sys needs nightly and is not in the production graph.
+
+[package]
+name = "tpt-browser-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+
+[dependencies.tpt-browser]
+path = ".."
+
+[[bin]]
+name = "decode_envelope"
+path = "fuzz_targets/decode_envelope.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]
