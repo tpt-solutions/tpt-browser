@@ -67,7 +67,7 @@ jobs:
       - name: no -sys, C, excluded or forbidden-engine crate in the normal/build graph
         run: |
           tree=$(cargo tree --locked -e normal,build --prefix none 2>/dev/null)
-          if echo "$tree" | grep -E '(-sys|tpt-kinetix-kg|ffmpeg|libzstd|wasmtime|cranelift|symphonia|cssparser|html5ever|lightningcss|stylo)'; then
+          if echo "$tree" | grep -E '(-sys|tpt-kinetix-kg|out-kinetix-h264|fdk-aac|faac|faad|ffmpeg|libzstd|wasmtime|cranelift|symphonia|cssparser|html5ever|lightningcss|stylo)'; then
             echo "forbidden crate in graph"
             exit 1
           fi
