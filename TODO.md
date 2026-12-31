@@ -15,6 +15,8 @@ Legend: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked (say why next t
 
 - [x] Licence: MIT OR Apache-2.0, dual (spec P1, P2, §8.7 updated)
 - [x] Dependency allowlist: MIT, MIT OR Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0. Apache-2.0-only forbidden.
+- [x] AAC and H.264: excluded entirely (2026-12-31). Proprietary licences; the project avoids them, not gates them. CI `browser-gates` forbids `out-kinetix-h264` and the AAC crate names.
+- [x] `tpt-canvas` stand-ins (2026-12-31): `raster` deleted, `testkit` replaced by `tpt-testkit`, `math` on `tpt-math`, `text::StrokeFont` kept as the canvas's own test font.
 - [x] Scope of this checklist: full roadmap, Phase 0 broken down in detail
 - [x] New repos live as sibling folders (§5.3)
 - [x] Sibling-repo edits: tracked only
@@ -45,9 +47,9 @@ Note: `tpt-browser` exists on GitHub (public API returns 200; `origin/master` is
 - [ ] Confirm whether the 8 not-found repos are private, unnamed differently, or not yet created (checked 2026-12-31: all 8 still return 404 unauthenticated, and `git ls-remote` with the configured Git Credential Manager also reports "Repository not found". That points to "not created" or "not visible to this account". Still open: `gh` is not installed, so no authenticated API check was made)
 - [x] Clone the 12 GitHub-hosted repos into sibling folders (done: tpt-layout, tpt-canvas, tpt-raster, tpt-colour, tpt-cadence, tpt-testkit, tpt-query, tpt-model, tpt-webrtc, tpt-replicate, tpt-version, tpt-operations)
 - [x] Fetch `tpt-kinetix` (already cloned locally; up to date with origin/master at d9d5ddb, v0.3.0 release line)
-- [~] `tpt-canvas`: replace stale `math`, `color`, `text`, `raster`, `testkit` modules with real crates. Done in part (uncommitted, unpushed): `math` now runs on `tpt-math-linalg-fixed` at `b6eda3ad80dba339a54bdfc1e2e7ea6126706375`, public names and fields unchanged, `Rect` stays local. All 100 canvas tests pass, and the no_std thumbv7em and wasm32 builds pass. Still open: `color` is already done (`f5911a8`). `raster` cannot depend on `tpt-raster`, because `tpt-raster` depends on `tpt-canvas`. That is a git-pin cycle, so the module must be deleted or kept as a boundary, which is a decision. `testkit` is done (uncommitted, unpushed): the production crate no longer carries a testkit module. Tests and the snapshot helper use `tpt-testkit` at `56c599e4236fe8267bfc1a20fe7cfba23014ed89` as dev-dependencies. Fixtures decode to the same bytes. The `testkit` `Rng` changed (xorshift64* instead of SplitMix64), so seeded test inputs differ. `text` is not started. The `tpt-colour` duplicate is fixed (2026-12-31): `tpt-raster` HEAD `6f8c4b3` already pins `tpt-colour` at `3ef4d08`, and the canvas lock had a stale `tpt-raster` at `30fa925`. The canvas lock now points to `6f8c4b3`. `cargo tree -d` still reports `syn` 2 and 3, which was there before this work (via `tpt-benchmark`).
+- [x] `tpt-canvas`: replace stale stand-in modules with real crates (2026-12-31). `math` runs on `tpt-math-linalg-fixed` (`b6eda3a`). `color` is an alias of `tpt-colour` (`f5911a8`). `testkit` is `tpt-testkit` (`56c599e`), as a dev-dependency only. `raster` is deleted, because `tpt-raster` depends on the canvas. Stroke area tests use `tpt-raster` in `tests/stroke_area.rs`. `text` keeps `StrokeFont` as the canvas's own test font (decision). Canvas is pushed.
 - [x] `tpt-raster`: replace `stubs/` (tpt-color, tpt-canvas, tpt-testkit) with real crates. Done: `Surface` implements `tpt_canvas::CanvasBackend`; stubs deleted; 0 test failures, clippy `-D warnings` clean, `thumbv7em-none-eabihf` and `wasm32` builds pass. Unsupported operations are counted, not drawn (stroke, glyphs, images, clip, blend, layers, blur, multi-stop gradients). `tpt-raster` owns rasterisation (decision 2026-12-28).
-- [ ] `tpt-query`: replace local data model with `tpt-model` (not started. `tpt-query` has no `tpt-model` dependency; `tpt-model` keeps its code under `crates/`. Assessed 2026-12-31: `tpt-query` is about 10,000 lines of its own model across `engine`, `index`, `ast` and tests. `tpt-model` is on GitHub at `59699b3`. Mapping entities onto the `Model` trait is a design decision, so this needs a decision before code)
+- [ ] `tpt-query`: replace local data model with `tpt-model`. Plan written: [docs/query-model-plan.md](docs/query-model-plan.md). The models do not line up: `tpt-query` stores dynamic records (`BTreeMap<String, Value>`), and `tpt-model` describes typed, versioned structs. Recommended option A: keep `Entity`/`Value`, and use `tpt-model` for schema and persistence. Needs a decision, and spec §9 may need to change to match. Pin `tpt-model` `59699b3`.
 - [ ] `tpt-replicate`: replace `stubs/` (tpt-operations, tpt-primitives, tpt-uir) with real crates (decided: keep `ActorId` as a `u64` and do not use `tpt-primitives` for it; relabelled in `f4155f7`. `tpt-operations`' `State`/`Operation` and `tpt-uir`'s types have different shapes from the stubs (apply-based, no state hash, snapshot encoding or compaction), so replacing them is a redesign, not a rename. Not started. Option B, decided and committed `a203eb1`: the keyed-hash signer, `shared_secret` and `sim` compile only with `insecure-keyed-hash`. Tests and examples enable it through a dev-dependency. A default downstream build cannot call `shared_secret`, checked with a scratch crate. The `tpt-operations`/`tpt-uir` redesign is deferred)
 - [~] `tpt-layout`: replace git-pinned `tpt-text` adapter in `tools/` with a single workspace-pinned adapter. Done in part (uncommitted): `tools/text` now pins `tpt-text` at `a241782cdb19f3ac2e85bb9074c9a0879b4d53ba` (the `origin/master` HEAD, was `dc8f578`). Its tests pass with `--locked`. Still open: `tools/` holds four separate workspaces with their own lockfiles, so one workspace pin needs the tpt-browser `[patch]` table, which needs the push
 - [x] Rename `tpt-color` references to `tpt-colour` (keep a deprecated alias only if needed, with a removal date). Done in `tpt-raster`, `tpt-canvas`, `tpt-text`; `tpt-testkit`, `tpt-colour`, `tpt-operations` had none in `*.rs`/`*.toml`. Markdown not checked.
@@ -57,7 +59,7 @@ Note: `tpt-browser` exists on GitHub (public API returns 200; `origin/master` is
 - [x] Run the §7.15.16 media verification checklist (17 items, not 18 as previously written). Result: 5 pass, 8 partial, 2 fail, 2 not checked. Details in `docs/kinetix-verification.md`.
 - [x] Confirm `tpt-kinetix-kg` is not in any production graph (default features; checked the graphs of the browser-relevant decoder crates)
 - [~] Confirm browser media features pull no C dependencies and no server runtimes (checked for `core`, `demux`, `mux`, `av1`, `vp9`, `bitstream`, `lossless`, `lean`: no `-sys`, `cc`, `tokio`. `rav1e` is an encoder pulled into `av1` with default features off; its build-script behaviour is not checked)
-- [~] Resolve or explicitly gate AAC and H.264 publication policy (§7.15.3) (`tpt-kinetix` `PATENTS.md` says neither is published. The browser-side gate is not written yet)
+- [x] Resolve AAC and H.264 publication policy (§7.15.3): excluded entirely (decision 2026-12-31, proprietary licences; avoided completely). Neither is published, linked or reachable. The `browser-gates` CI job forbids `out-kinetix-h264` and the AAC crate names.
 - [~] Resolve duplicate dependency issues (e.g. `rand_core`) (`rand_core` is absent from every browser-relevant normal graph. `tpt-kinetix-av1` has 31 duplicate lines through `rav1e` 0.8.1)
 
 ---
@@ -167,7 +169,7 @@ Exit: an empty renderer that composes every crate and passes all CI gates.
 - [x] Unsafe audit (unsafe only in quarantined platform crates, P6) (CI job `browser-gates`; `unsafe_code = forbid`)
 - [x] Prod-footprint check (job `browser-gates` confirms `tpt-testkit` is absent from the production graph; checks only that exclusion)
 - [ ] Determinism digest check
-- [~] Fuzz smoke (in-process 200,000-input decoder test in `ipc.rs`; cargo-fuzz harness `fuzz/fuzz_targets/decode_envelope.rs` and CI job `fuzz-smoke` added, uncommitted. Not run locally: libFuzzer does not link on Windows MSVC, and WSL is not usable here. The first real run is the CI job)
+- [~] Fuzz smoke (in-process 200,000-input decoder test in `ipc.rs`; cargo-fuzz harness `fuzz/fuzz_targets/decode_envelope.rs` committed (`9e7fb76`) with CI job `fuzz-smoke` (`b4ad507`). Not run locally: libFuzzer does not link on Windows MSVC. The first real run is the CI job after push)
 - [x] Spec-trace check (`SPEC_TRACE.md`) (CI checks every contract and process module has a row; row content is not checked)
 - [ ] Bench regression (baseline required, missing baseline = fail)
 
@@ -314,8 +316,8 @@ Each becomes a verification task when its phase starts.
 - [ ] Q3 Is `tpt-kinetix-kg` fully excluded from production graphs?
 - [ ] Q4 Did any KG-generated code reach shipped decoders?
 - [ ] Q5 Is `libzstd` still default-on anywhere in the browser media path?
-- [ ] Q6 Is the AAC licensing decision settled?
-- [ ] Q7 Does H.264 remain unpublished or platform-routed?
+- [x] Q6 Is the AAC licensing decision settled? Yes: AAC is excluded entirely (decision 2026-12-31).
+- [x] Q7 Does H.264 remain unpublished or platform-routed? Neither: H.264 is excluded entirely (decision 2026-12-31).
 - [ ] Q8 Is CENC ClearKey verified against the target browser APIs?
 - [ ] Q9 Does `tpt-kinetix` provide an HLS/DASH client, or only packaging?
 - [ ] Q10 Does `tpt-audio` exist and satisfy the audio graph/I/O contract?
